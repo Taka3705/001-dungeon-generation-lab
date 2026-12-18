@@ -1,8 +1,9 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {createRoot} from 'react-dom/client'
-import {Route, BookOpen, X, SlidersHorizontal, RotateCcw, Dice5, Sparkles, Network, ScatterChart, Grid2X2, Download, Maximize, Minimize, Play, Pause, SkipBack, SkipForward, StepBack, StepForward, CircleCheck, Map as MapIcon} from 'lucide-react'
-import {place, type Settings} from './generate'
-import {connect, patterns, type Pattern, type Shape} from './routing'
+import {LayoutGrid, Route, BookOpen, X, SlidersHorizontal, RotateCcw, Dice5, Sparkles, Network, ScatterChart, Grid2X2, Download, Maximize, Minimize, Play, Pause, SkipBack, SkipForward, StepBack, StepForward, CircleCheck, Map as MapIcon} from 'lucide-react'
+import {generate, type Settings} from './generate'
+import {structures, type Structure} from './special'
+import {patterns, type Pattern, type Shape} from './routing'
 import {replay, distances} from './events'
 import {draw} from './draw'
 import './style.css'
@@ -14,8 +15,11 @@ function App() {
   const [params,apply] = useState(defaults)
   const [pattern,setPattern] = useState<Pattern>('tree')
   const [shape,setShape] = useState<Shape>('L')
-  const layout = useMemo(()=>place(params),[params])
-  const steps = useMemo(()=>connect(layout,{pattern,shape}),[layout,pattern,shape])
+  const [structure,setStructure] = useState<Structure>('standard')
+  const standard = structure==='standard'
+  const settings = useMemo(()=>standard ? {...params,structure,pattern,shape} :
+    {...params,structure},[params,structure,standard,pattern,shape])
+  const steps = useMemo(()=>generate(settings),[settings])
   const total = steps.length
   const [cursor,seek] = useState<number|null>(null)
   const step = cursor ?? total
@@ -33,7 +37,9 @@ function App() {
   const connected = lengths.filter(n=>n>=0).length
   const event = steps[step-1]
   const stage = !event ? '開始前' : event.kind==='path' && event.role==='perimeter' ? '外周掘削'
-    : event.kind==='path' && event.role==='shortcut' ? '近道追加' : labels[event.kind]
+    : event.kind==='path' && event.role==='shortcut' ? '近道追加'
+    : event.kind==='path' && event.role==='maze' ? '迷路掘削'
+    : event.kind==='path' && event.role==='mesh' ? '格子通路' : labels[event.kind]
   const count = frame.rooms.length
   useEffect(()=>draw(canvas.current!,frame,done,lines,highlight),[frame,done,lines,highlight])
   useEffect(()=>{
@@ -57,9 +63,9 @@ function App() {
   }
   function save(format:'png'|'json') {
     const link=document.createElement('a')
-    link.download='dungeon-'+params.method+'-'+pattern+'-'+shape+'-'+step+'.'+format
+    link.download='dungeon-'+(standard ? params.method+'-'+pattern+'-'+shape : structure)+'-'+step+'.'+format
     link.href=format==='png' ? canvas.current!.toDataURL() :
-      URL.createObjectURL(new Blob([JSON.stringify({params:{...params,pattern,shape},step,...frame})],{type:'application/json'}))
+      URL.createObjectURL(new Blob([JSON.stringify({params:settings,step,...frame})],{type:'application/json'}))
     link.click()
     if(format==='json') setTimeout(()=>URL.revokeObjectURL(link.href),1000)
     download.current!.close()
@@ -83,14 +89,20 @@ function App() {
     </div></header>
     <main className="wrap">
       <form onSubmit={e=>{e.preventDefault();run(draft)}}>
-        <h2><SlidersHorizontal/>生成設定<button type="button" className="right icon" title="初期設定に戻す" onClick={()=>{setPattern("tree");setShape("L");run(defaults)}}><RotateCcw/></button></h2>
+        <h2><SlidersHorizontal/>生成設定<button type="button" className="right icon" title="初期設定に戻す" onClick={()=>{setStructure("standard");setPattern("tree");setShape("L");run(defaults)}}><RotateCcw/></button></h2>
         <section>
-          アルゴリズム
-          <div className="methods">{(['BSP','Random'] as const).map(method=>
-            <button key={method} type="button" aria-pressed={draft.method===method} onClick={()=>edit({...draft,method})}>
-              {method==='BSP'?<><Network/>BSP</>:<><ScatterChart/>ランダム</>}
-            </button>)}</div>
-          <small>{draft.method==='BSP'?'空間を二分割し、各区画に部屋を配置':'重なりを避けて部屋をランダムに配置'}</small>
+          {standard ? <>
+            部屋配置
+            <div className="methods placement">{(['BSP','Random','Grid'] as const).map(method=>
+              <button key={method} type="button" aria-pressed={draft.method===method} onClick={()=>edit({...draft,method})}>
+                {method==='BSP'?<><Network/>BSP</>:method==='Grid'?<><LayoutGrid/>グリッド</>:<><ScatterChart/>ランダム</>}
+              </button>)}</div>
+            <small>{draft.method==='BSP'?'空間を二分割し、各区画に部屋を配置':draft.method==='Grid'?'等間隔の区画ごとに部屋を1つずつ配置':'重なりを避けて部屋をランダムに配置'}</small>
+          </> : <>
+            専用配置 · {structures[structure][0]}
+            <button className="back" type="button" onClick={()=>{setStructure('standard');go(null)}}>標準の部屋配置に戻す</button>
+            <small>{structure==='hall'?'部屋サイズは左右の6部屋に適用します。':'区画に収まる範囲で部屋サイズを適用します。'}</small>
+          </>}
         </section>
         <section>マップサイズ
           {slider('width','幅',48,112)}{slider('height','高さ',32,72)}
@@ -108,11 +120,16 @@ function App() {
       <article className={large?'large':''}>
         <h2><MapIcon/>マップ<span className="size">{params.width} × {params.height}</span>
           <button className="right icon" aria-pressed={highlight} title="通路を強調" onClick={()=>setHighlight(!highlight)}><Route/></button>
-          <button className="icon" aria-pressed={lines} title="グリッド" onClick={()=>toggle(!lines)}><Grid2X2/></button>
+          <button className="icon" aria-pressed={lines} title="マス目を表示" onClick={()=>toggle(!lines)}><Grid2X2/></button>
           <button className="icon" title="ダウンロード" onClick={()=>{play(false);download.current!.showModal()}}><Download/></button>
           <button className="icon" title={large?'縮小':'拡大'} onClick={()=>expand(!large)}>{large?<Minimize/>:<Maximize/>}</button>
         </h2>
-        <div className="compare">
+        <div className="structures" role="group" aria-label="マップ構造">
+          {(Object.keys(structures) as Structure[]).map(key=>
+            <button key={key} title={structures[key][1]} aria-pressed={key===structure}
+              onClick={()=>{setStructure(key);go(null)}}>{structures[key][0]}</button>)}
+        </div>
+        {standard ? <div className="compare">
           <div className="modes" role="group" aria-label="接続パターン">
             {(Object.keys(patterns) as Pattern[]).map(key=>
               <button key={key} title={patterns[key][1]} aria-pressed={key===pattern}
@@ -127,8 +144,8 @@ function App() {
               </button>)}
           </div>
           <small aria-live="polite">{patterns[pattern][1]}</small>
-        </div>
-        <div className="stage"><canvas ref={canvas} aria-label={params.method+' ダンジョン '+step+'ステップ'}/></div>
+        </div> : <div className="compare special"><small aria-live="polite">{structures[structure][1]}</small></div>}
+        <div className="stage"><canvas ref={canvas} aria-label={(standard ? params.method : structures[structure][0])+' ダンジョン '+step+'ステップ'}/></div>
         <div className="info">
           <span className="entry">入口</span><span className="exit">出口</span>
           <span className="right">{done && <b>最短 {lengths.at(-1)} 歩</b>}{count} 部屋</span>
@@ -150,6 +167,7 @@ function App() {
     </main>
     <dialog ref={help}><h2>使い方<button className="right icon" title="閉じる" onClick={()=>help.current!.close()}><X/></button></h2>
       <p>方式とサイズを選び、シード値を入力して「ダンジョンを生成」を押します。同じ設定とシード値で何度でも同じマップを生成できます。</p>
+      <p>マップ上部で構造を選ぶと、現在のサイズとシードですぐに生成します。「標準」ではBSP・ランダム・グリッドを選んで生成できます。特殊構造では専用の部屋配置と通路を使います。</p>
       <p>マップ右上の通路アイコンで黄色の強調表示を切り替えられます。マップ上部の接続パターンと通路の引き方は即時に反映されます。現在の部屋と入口・出口は固定されます。外周は専用の経路を通り、L字と二曲がりは内側の部屋間に適用されます。最短歩数は入口から出口まで上下左右で測ります。</p>
       <p>再生ボタンやスライダーで生成過程を確認できます。BSP の破線は分割した区画です。完成時に最初の部屋を入口、最後の部屋を出口として表示します。</p>
       <p>到達判定は最初の部屋から上下左右に床と通路をたどり、各部屋の中心に到達できるかを調べます。</p>

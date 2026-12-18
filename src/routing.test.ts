@@ -4,7 +4,7 @@ import {connect,patterns,type Pattern} from './routing'
 import {distances,replay,reachable,type Rect} from './events'
 
 const modes = Object.keys(patterns) as Pattern[]
-for (const method of ['BSP','Random'] as const) describe(method+' routing',()=>{
+for (const method of ['BSP','Random','Grid'] as const) describe(method+' routing',()=>{
   for (const [width,height,min,max] of [[48,32,8,16],[72,44,5,11],[112,72,3,8],[48,72,3,16]]) {
     it('compares ten routes on a single layout '+[width,height,min,max].join('/'),()=>{
       for (const seed of ['Dungeon-001','道','391','雪原']) {

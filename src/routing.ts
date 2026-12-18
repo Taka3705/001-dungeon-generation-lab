@@ -38,7 +38,7 @@ function plan(rooms: Rect[]) {
   return {tree,spare}
 }
 
-function trace(start:Point, ...via:Point[]) {
+export function trace(start:Point, ...via:Point[]) {
   const p = {...start}
   const cells = [start]
   for (const q of via) {

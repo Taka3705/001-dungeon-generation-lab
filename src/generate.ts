@@ -1,8 +1,10 @@
+import {specialFloor, type Structure} from './special'
 import {type Rect, type Step} from './events'
 import {connect, type Routing} from './routing'
 
 export type Settings = Routing & {
-  method: 'BSP' | 'Random'
+  method: 'BSP' | 'Random' | 'Grid'
+  structure?: Structure
   width: number
   height: number
   min: number
@@ -63,10 +65,27 @@ export function place({width, height, min, max, seed, method}: Settings) {
     return rooms
   }
 
+  function grid(area: Rect) {
+    const size = Math.max(min+2, Math.round((min+max)/2)+3)
+    const cols = Math.max(1, Math.floor(area.w/size))
+    const rows = Math.max(2, Math.floor(area.h/size))
+    const x = (i:number)=>area.x+Math.floor(i*area.w/cols)
+    const y = (i:number)=>area.y+Math.floor(i*area.h/rows)
+    for (let c=1;c<cols;c++) steps.push({kind:'split',from:{x:x(c),y:y(0)},to:{x:x(c),y:y(rows)}})
+    for (let r=1;r<rows;r++) steps.push({kind:'split',from:{x:x(0),y:y(r)},to:{x:x(cols),y:y(r)}})
+    const rooms: Rect[] = []
+    for(let r=0;r<rows;r++) for(let c=0;c<cols;c++) {
+      const w = rand(min,Math.min(max,x(c+1)-x(c)-2))
+      const h = rand(min,Math.min(max,y(r+1)-y(r)-2))
+      rooms.push({x:((x(c)+x(c+1))>>1)-(w>>1),y:((y(r)+y(r+1))>>1)-(h>>1),w,h})
+    }
+    return rooms
+  }
+
   // Reserve a perimeter and a separating wall even when the ring is disabled.
-  const cut = rand(Math.floor(width*.44), Math.ceil(width*.56))
-  const make = method === 'BSP' ? divide : scatter
-  if (method === 'BSP') {
+  const cut = method==='Grid' ? Math.floor(width/2) : rand(Math.floor(width*.44), Math.ceil(width*.56))
+  const make = method === 'BSP' ? divide : method==='Grid' ? grid : scatter
+  if (method !== 'Random') {
     steps.push({kind:'split',from:{x:cut,y:3},to:{x:cut,y:height-3}})
   }
   const left = make({x:3,y:3,w:cut-3,h:height-6})
@@ -76,5 +95,8 @@ export function place({width, height, min, max, seed, method}: Settings) {
 }
 
 export function generate(settings: Settings) {
+  if (settings.structure && settings.structure!=='standard') {
+    return specialFloor(settings,settings.structure,randomInt(settings.seed))
+  }
   return connect(place(settings),settings)
 }
