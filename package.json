@@ -1,0 +1,8 @@
+{
+  "name":"dungeon-generation-lab",
+  "private":true,
+  "type":"module",
+  "scripts":{"dev":"vite","build":"tsc && vite build --base=./","test":"vitest run","preview":"vite preview"},
+  "dependencies":{"react":"^19","react-dom":"^19","lucide-react":"^0.562.0"},
+  "devDependencies":{"@types/react":"^19","@types/react-dom":"^19","typescript":"^5.9","vite":"^7","vitest":"^4"}
+}
