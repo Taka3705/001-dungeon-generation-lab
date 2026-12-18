@@ -4,7 +4,8 @@
 TBD
 
 ## Public URL and repository
-TBD
+- https://taka3705.github.io/001-dungeon-generation-lab/
+- https://github.com/Taka3705/001-dungeon-generation-lab
 
 ## What went well
 TBD

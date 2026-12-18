@@ -8,7 +8,7 @@
   "status": "in_progress",
   "estimatedHours": 9.0,
   "actualHours": null,
-  "repository": null,
-  "releaseUrl": null,
+  "repository": "https://github.com/Taka3705/001-dungeon-generation-lab",
+  "releaseUrl": "https://taka3705.github.io/001-dungeon-generation-lab/",
   "completedAt": null
 }
