@@ -94,3 +94,35 @@ input[type=range]{margin:18px 0 10px}
   .stage{min-height:340px}
   .info{padding:10px 20px}
 }
+
+.compare{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:11px 18px;background:#16171d;border-bottom:1px solid var(--line)}
+.modes,.shapes{display:flex;gap:3px}
+.shapes{margin-left:auto}
+.compare button{height:32px;font-size:13px;padding:0 10px;gap:5px;border:1px solid transparent;background:transparent;color:#c2c4cf;white-space:nowrap}
+.compare button[aria-pressed=true]{background:#3b3023;color:var(--gold);border-color:#886731}
+.compare small{width:100%;padding-left:3px}
+.shapes button{background:#25262f}
+.info b{color:#ffcc75;font-weight:500;margin-right:10px}
+@media(max-width:1110px){
+  .compare{padding:9px 12px;gap:7px}
+  .modes{width:100%;justify-content:space-between}
+  .compare button{font-size:12px;padding:0 6px;flex:1}
+  .shapes{margin:0}
+  .compare small{flex:1;line-height:1.45}
+  .info{gap:10px;padding:12px;font-size:12px}
+}
+@media(max-width:500px){
+  .compare{padding:8px}
+  .compare button{padding:0 3px;font-size:clamp(10px,3vw,12px)}
+  .modes{gap:1px}
+  .shapes button{flex:auto;padding:0 6px}
+  .compare small{font-size:11px;min-height:32px}
+  .info{gap:6px;font-size:11px;padding:10px 7px}
+  .info b{margin-right:0}
+  .info span,strong{gap:3px}
+}
+@media(max-width:380px){
+  article h2{padding:0 6px;gap:2px}
+  article h2 .icon{width:29px}
+  .modes button{flex:1 1 auto}
+}

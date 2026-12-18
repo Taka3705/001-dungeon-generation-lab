@@ -1,6 +1,6 @@
 import {center, type replay} from './events'
 
-export function draw(canvas: HTMLCanvasElement, frame: ReturnType<typeof replay>, done: boolean, gridLines: boolean) {
+export function draw(canvas: HTMLCanvasElement, frame: ReturnType<typeof replay>, done: boolean, gridLines: boolean, highlight: boolean) {
   const {grid,rooms,splits} = frame
   const ctx = canvas.getContext('2d')!
   const tile = 16
@@ -30,6 +30,20 @@ export function draw(canvas: HTMLCanvasElement, frame: ReturnType<typeof replay>
       box(x+7,y+10,2,4,'#31313e')
     } else if (hash%9===0) box(x+7,y+7,2,2,'#292935')
   }))
+  if (highlight) {
+    // Mark only walkable corridor tiles, including their doorways into rooms.
+    grid.forEach((row,j) => row.forEach((cell,i) => {
+      if (cell!==2) return
+      const x=i*tile, y=j*tile
+      box(x,y,tile,tile,'#403852')
+      const color='#ffcc70'
+      box(x+5,y+5,6,6,color)
+      if (row[i-1]) box(x,y+5,5,6,color)
+      if (row[i+1]) box(x+11,y+5,5,6,color)
+      if (grid[j-1]?.[i]) box(x+5,y,6,5,color)
+      if (grid[j+1]?.[i]) box(x+5,y+11,6,5,color)
+    }))
+  }
   if (gridLines) {
     for (let x=0;x<w;x+=16) box(x,0,1,h,'#ffffff24')
     for (let y=0;y<h;y+=16) box(0,y,w,1,'#ffffff24')

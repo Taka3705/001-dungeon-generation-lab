@@ -3,7 +3,7 @@ export type Rect = Point & { w: number; h: number }
 export type Step =
   | { kind: 'split'; from: Point; to: Point }
   | { kind: 'room'; room: Rect }
-  | { kind: 'path'; cells: Point[] }
+  | { kind: 'path'; cells: Point[]; role?: 'inner'|'shortcut'|'perimeter' }
 
 export const center = (r: Rect) => ({ x: r.x + (r.w >> 1), y: r.y + (r.h >> 1) })
 
@@ -25,18 +25,27 @@ export function replay(width: number, height: number, steps: Step[], count = ste
   return { grid, rooms, splits }
 }
 
-export function reachable({grid, rooms}: ReturnType<typeof replay>) {
-  if (!rooms.length) return 0
-  const seen = grid.map(row => row.map(() => false))
-  const queue = [center(rooms[0])]
-  while (queue.length) {
-    const {x,y} = queue.pop()!
-    if (!grid[y]?.[x] || seen[y][x]) continue
-    seen[y][x] = true
-    queue.push({x:x+1,y}, {x:x-1,y}, {x,y:y+1}, {x,y:y-1})
+// Measure the carved map, including incidental junctions between corridors.
+export function distances({grid, rooms}: ReturnType<typeof replay>) {
+  if (!rooms.length) return []
+  const dist = grid.map(row => row.map(() => -1))
+  const start = center(rooms[0])
+  const queue = [start]
+  dist[start.y][start.x] = 0
+  for (let i=0; i<queue.length; i++) {
+    const {x,y} = queue[i]
+    for (const [nx,ny] of [[x+1,y],[x-1,y],[x,y+1],[x,y-1]]) {
+      if (!grid[ny]?.[nx] || dist[ny][nx]>=0) continue
+      dist[ny][nx] = dist[y][x]+1
+      queue.push({x:nx,y:ny})
+    }
   }
-  return rooms.filter(room => {
+  return rooms.map(room => {
     const {x,y} = center(room)
-    return seen[y][x]
-  }).length
+    return dist[y][x]
+  })
+}
+
+export function reachable(frame: ReturnType<typeof replay>) {
+  return distances(frame).filter(n=>n>=0).length
 }

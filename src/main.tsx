@@ -1,8 +1,9 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {createRoot} from 'react-dom/client'
-import {BookOpen, X, SlidersHorizontal, RotateCcw, Dice5, Sparkles, Network, ScatterChart, Grid2X2, Download, Maximize, Minimize, Play, Pause, SkipBack, SkipForward, StepBack, StepForward, CircleCheck, Map as MapIcon} from 'lucide-react'
-import {generate, type Settings} from './generate'
-import {replay, reachable} from './events'
+import {Route, BookOpen, X, SlidersHorizontal, RotateCcw, Dice5, Sparkles, Network, ScatterChart, Grid2X2, Download, Maximize, Minimize, Play, Pause, SkipBack, SkipForward, StepBack, StepForward, CircleCheck, Map as MapIcon} from 'lucide-react'
+import {place, type Settings} from './generate'
+import {connect, patterns, type Pattern, type Shape} from './routing'
+import {replay, distances} from './events'
 import {draw} from './draw'
 import './style.css'
 
@@ -11,11 +12,16 @@ const labels = {split:'空間分割',room:'部屋配置',path:'通路接続'}
 function App() {
   const [draft,edit] = useState(defaults)
   const [params,apply] = useState(defaults)
-  const steps = useMemo(()=>generate(params),[params])
+  const [pattern,setPattern] = useState<Pattern>('tree')
+  const [shape,setShape] = useState<Shape>('L')
+  const layout = useMemo(()=>place(params),[params])
+  const steps = useMemo(()=>connect(layout,{pattern,shape}),[layout,pattern,shape])
   const total = steps.length
-  const [step,seek] = useState(total)
+  const [cursor,seek] = useState<number|null>(null)
+  const step = cursor ?? total
   const [playing,play] = useState(false)
   const [speed,setSpeed] = useState(1)
+  const [highlight,setHighlight] = useState(true)
   const [lines,toggle] = useState(false)
   const [large,expand] = useState(false)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -23,9 +29,13 @@ function App() {
   const download = useRef<HTMLDialogElement>(null)
   const frame = useMemo(()=>replay(params.width,params.height,steps,step),[params,steps,step])
   const done = step===total
-  const connected = reachable(frame)
+  const lengths = distances(frame)
+  const connected = lengths.filter(n=>n>=0).length
+  const event = steps[step-1]
+  const stage = !event ? '開始前' : event.kind==='path' && event.role==='perimeter' ? '外周掘削'
+    : event.kind==='path' && event.role==='shortcut' ? '近道追加' : labels[event.kind]
   const count = frame.rooms.length
-  useEffect(()=>draw(canvas.current!,frame,done,lines),[frame,done,lines])
+  useEffect(()=>draw(canvas.current!,frame,done,lines,highlight),[frame,done,lines,highlight])
   useEffect(()=>{
     if (!playing) return
     if (done) { play(false); return }
@@ -38,18 +48,18 @@ function App() {
     return ()=>window.removeEventListener('keydown',escape)
   },[])
 
-  function go(n:number) { play(false); seek(n) }
+  function go(n:number|null) { play(false); seek(n) }
   function run(settings:Settings) {
     edit(settings)
     apply(settings)
-    go(generate(settings).length)
+    go(null)
     if (window.matchMedia('(max-width:760px)').matches) canvas.current?.closest('article')?.scrollIntoView()
   }
   function save(format:'png'|'json') {
     const link=document.createElement('a')
-    link.download='dungeon-'+params.method+'-'+step+'.'+format
+    link.download='dungeon-'+params.method+'-'+pattern+'-'+shape+'-'+step+'.'+format
     link.href=format==='png' ? canvas.current!.toDataURL() :
-      URL.createObjectURL(new Blob([JSON.stringify({params,step,...frame})],{type:'application/json'}))
+      URL.createObjectURL(new Blob([JSON.stringify({params:{...params,pattern,shape},step,...frame})],{type:'application/json'}))
     link.click()
     if(format==='json') setTimeout(()=>URL.revokeObjectURL(link.href),1000)
     download.current!.close()
@@ -73,14 +83,14 @@ function App() {
     </div></header>
     <main className="wrap">
       <form onSubmit={e=>{e.preventDefault();run(draft)}}>
-        <h2><SlidersHorizontal/>生成設定<button type="button" className="right icon" title="初期設定に戻す" onClick={()=>run(defaults)}><RotateCcw/></button></h2>
+        <h2><SlidersHorizontal/>生成設定<button type="button" className="right icon" title="初期設定に戻す" onClick={()=>{setPattern("tree");setShape("L");run(defaults)}}><RotateCcw/></button></h2>
         <section>
           アルゴリズム
           <div className="methods">{(['BSP','Random'] as const).map(method=>
             <button key={method} type="button" aria-pressed={draft.method===method} onClick={()=>edit({...draft,method})}>
               {method==='BSP'?<><Network/>BSP</>:<><ScatterChart/>ランダム</>}
             </button>)}</div>
-          <small>{draft.method==='BSP'?'空間を二分割し、各区画に部屋を配置':'重なりを避けて部屋を配置し、近くの部屋と接続'}</small>
+          <small>{draft.method==='BSP'?'空間を二分割し、各区画に部屋を配置':'重なりを避けて部屋をランダムに配置'}</small>
         </section>
         <section>マップサイズ
           {slider('width','幅',48,112)}{slider('height','高さ',32,72)}
@@ -97,18 +107,35 @@ function App() {
       </form>
       <article className={large?'large':''}>
         <h2><MapIcon/>マップ<span className="size">{params.width} × {params.height}</span>
-          <button className="right icon" aria-pressed={lines} title="グリッド" onClick={()=>toggle(!lines)}><Grid2X2/></button>
+          <button className="right icon" aria-pressed={highlight} title="通路を強調" onClick={()=>setHighlight(!highlight)}><Route/></button>
+          <button className="icon" aria-pressed={lines} title="グリッド" onClick={()=>toggle(!lines)}><Grid2X2/></button>
           <button className="icon" title="ダウンロード" onClick={()=>{play(false);download.current!.showModal()}}><Download/></button>
           <button className="icon" title={large?'縮小':'拡大'} onClick={()=>expand(!large)}>{large?<Minimize/>:<Maximize/>}</button>
         </h2>
+        <div className="compare">
+          <div className="modes" role="group" aria-label="接続パターン">
+            {(Object.keys(patterns) as Pattern[]).map(key=>
+              <button key={key} title={patterns[key][1]} aria-pressed={key===pattern}
+                onClick={()=>{setPattern(key);go(null)}}>{patterns[key][0]}</button>)}
+          </div>
+          <div className="shapes" role="group" aria-label="通路の引き方">
+            {(['L','Z'] as const).map(key=>
+              <button key={key} aria-pressed={key===shape} onClick={()=>{setShape(key);go(null)}}>
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <path stroke="currentColor" strokeWidth="2" fill="none" d={key==='L'?'M3 3V16H17':'M1 4H10V16H19'}/>
+                </svg>{key==='L'?'L字':'二曲がり'}
+              </button>)}
+          </div>
+          <small aria-live="polite">{patterns[pattern][1]}</small>
+        </div>
         <div className="stage"><canvas ref={canvas} aria-label={params.method+' ダンジョン '+step+'ステップ'}/></div>
         <div className="info">
           <span className="entry">入口</span><span className="exit">出口</span>
-          <span className="right">{count} 部屋</span>
+          <span className="right">{done && <b>最短 {lengths.at(-1)} 歩</b>}{count} 部屋</span>
           <strong className={done && connected===count?'ok':''}>{done && connected===count?<><CircleCheck/>全部屋に到達可能</>: '到達 '+connected+' / '+count}</strong>
         </div>
         <footer>
-          <div>生成過程 <small>{done?'生成完了':step?labels[steps[step-1].kind]:'開始前'}</small><output className="right">{step} / {total}</output></div>
+          <div>生成過程 <small>{done?'生成完了':stage}</small><output className="right">{step} / {total}</output></div>
           <input type="range" aria-label="生成過程" min="0" max={total} value={step} onChange={e=>go(+e.target.value)} style={{backgroundSize:step/total*100+'% 100%'}}/>
           <div className="controls">
             <button title="最初へ" disabled={!step} onClick={()=>go(0)}><SkipBack/></button>
@@ -123,6 +150,7 @@ function App() {
     </main>
     <dialog ref={help}><h2>使い方<button className="right icon" title="閉じる" onClick={()=>help.current!.close()}><X/></button></h2>
       <p>方式とサイズを選び、シード値を入力して「ダンジョンを生成」を押します。同じ設定とシード値で何度でも同じマップを生成できます。</p>
+      <p>マップ右上の通路アイコンで黄色の強調表示を切り替えられます。マップ上部の接続パターンと通路の引き方は即時に反映されます。現在の部屋と入口・出口は固定されます。外周は専用の経路を通り、L字と二曲がりは内側の部屋間に適用されます。最短歩数は入口から出口まで上下左右で測ります。</p>
       <p>再生ボタンやスライダーで生成過程を確認できます。BSP の破線は分割した区画です。完成時に最初の部屋を入口、最後の部屋を出口として表示します。</p>
       <p>到達判定は最初の部屋から上下左右に床と通路をたどり、各部屋の中心に到達できるかを調べます。</p>
     </dialog>
