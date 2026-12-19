@@ -1,3 +1,4 @@
+import type {Topic} from './lessons'
 import {rules} from './connections'
 import {useEffect,useRef,useState,type RefObject} from 'react'
 import {BookmarkPlus,Trash2} from 'lucide-react'
@@ -36,14 +37,14 @@ const metrics = [
   ['loops','独立ループ',''],['coverage','床占有率','%']
 ] as const
 
-export function Stats({a,b,done}:{a?:Analysis;b:Analysis;done:boolean}) {
+export function Stats({a,b,done,question}:{question:(t:Topic)=>React.ReactNode;a?:Analysis;b:Analysis;done:boolean}) {
   return <div className="stats">
     {metrics.map(([id,title,unit])=>{
       const left=a?.stats[id]
       const right=id==='shortest' && !done ? null : b.stats[id]
       const diff=left!=null && right!=null ? Math.round((right-left)*10)/10 : null
       return <div key={id}>
-        <small>{title}</small>
+        <small>{title}</small>{question(id==="loops"?"cycles":id==="shortest"?"shortest":id==="ends"||id==="forks"||id==="longest"?"branches":"stats")}
         <div>{a && <span>{left} → </span>}<b>{right??'—'}</b>{right!=null && <small>{unit}</small>}</div>
         {diff!=null && <output>{diff>0?'+':''}{diff}{id==='coverage'?' pt':''}</output>}
       </div>
@@ -78,7 +79,7 @@ function load():Preset[] {
   } catch {return []}
 }
 
-export function Presets({settings,restore}:{settings:Settings;restore:(s:Settings)=>void}) {
+export function Presets({settings,restore,help}:{help:React.ReactNode;settings:Settings;restore:(s:Settings)=>void}) {
   const [saved,setSaved]=useState(load)
   const [error,setError]=useState('')
   const modal=useRef<HTMLDialogElement>(null)
@@ -110,7 +111,7 @@ export function Presets({settings,restore}:{settings:Settings;restore:(s:Setting
     </select>
     <button type="button" title="設定を保存・管理" onClick={()=>{
       setError('');name.current!.value='';modal.current!.showModal();name.current!.focus()
-    }}><BookmarkPlus/></button>
+    }}><BookmarkPlus/></button>{help}
     <dialog ref={modal}>
       <h2>生成プリセット<button className="right" type="button" onClick={()=>modal.current!.close()}>閉じる</button></h2>
       <p>生成済みの設定とシードをこのブラウザに保存します。比較中はBが対象です。</p>

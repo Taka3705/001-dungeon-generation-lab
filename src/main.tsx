@@ -1,3 +1,5 @@
+import {Guide} from './Guide'
+import {lessons,type Topic} from './lessons'
 import {rules,type Rule} from './connections'
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {createRoot} from 'react-dom/client'
@@ -9,10 +11,12 @@ import {replay} from './events'
 import {analyze} from './analysis'
 import {MapView,Stats,Presets,type Sample} from './observe'
 import './style.css'
+import './guide.css'
 
 const defaults: Settings = {method:'BSP',width:72,height:44,min:5,max:11,seed:'Dungeon-001'}
 const labels = {split:'空間分割',room:'部屋配置',path:'通路接続'}
 function App() {
+  const [guide,openGuide]=useState<Topic|'index'|null>(null)
   const [draft,edit] = useState(defaults)
   const [params,apply] = useState(defaults)
   const [rule,setRule] = useState<Rule>('nearest')
@@ -72,7 +76,7 @@ function App() {
     return ()=>clearTimeout(timer)
   },[playing,step,done,speed])
   useEffect(()=>{
-    function escape(e:KeyboardEvent) { if (e.key==='Escape') expand(false) }
+    function escape(e:KeyboardEvent) { if (e.key==='Escape' && !document.querySelector('dialog[open]')) expand(false) }
     window.addEventListener('keydown',escape)
     return ()=>window.removeEventListener('keydown',escape)
   },[])
@@ -84,6 +88,27 @@ function App() {
     apply(settings)
     go(null)
     if (window.matchMedia('(max-width:760px)').matches) canvas.current?.closest('article')?.scrollIntoView()
+  }
+  function learn(topic:Topic|'index') {
+    play(false)
+    openGuide(topic)
+  }
+  function question(topic:Topic) {
+    const name=lessons[topic].title+'の解説'
+    return <button type="button" className="question" aria-label={name} title={name} onClick={()=>learn(topic)}>?</button>
+  }
+  function tryExample(topic:Topic) {
+    const example=lessons[topic].settings
+    openGuide(null)
+    restore(example)
+    showGraph(topic==='graph'||topic==='branches')
+    showShortest(topic==='shortest')
+    showStats(['stats','branches','cycles','compare'].includes(topic))
+    if(topic==='compare' && !pinned) {
+      const demo=replay(example.width,example.height,generate(example))
+      pin({settings:example,frame:demo,data:analyze(demo)})
+      setRule('adjacent')
+    }
   }
   function save(format:'png'|'json') {
     const link=document.createElement('a')
@@ -109,33 +134,34 @@ function App() {
         <path d="M8 1h4v2H9v4H8z"/><path fill="#241d18" d="M3 7h2v3H3zm10 0h2v3h-2z"/>
       </svg>
       <h1>Dungeon Generation <em>Lab</em></h1>
-      <button className="right" onClick={()=>help.current!.showModal()}><BookOpen/>使い方</button>
+      <button className="guide-open" aria-label="アルゴリズム図鑑" onClick={()=>learn("index")}><BookOpen/><span>アルゴリズム</span>図鑑</button>
+      <button onClick={()=>help.current!.showModal()}>使い方</button>
     </div></header>
     <main className="wrap">
       <form onSubmit={e=>{e.preventDefault();run(draft)}}>
         <h2><SlidersHorizontal/>生成設定<button type="button" className="right icon" title="初期設定に戻す" onClick={()=>{restore(defaults)}}><RotateCcw/></button></h2>
-        <Presets settings={settings} restore={restore}/>
+        <Presets settings={settings} restore={restore} help={question("preset")}/>
         <section>
           {standard ? <>
-            部屋配置
+            部屋配置{question(draft.method)}
             <div className="methods placement">{(['BSP','Random','Grid'] as const).map(method=>
               <button key={method} type="button" aria-pressed={draft.method===method} onClick={()=>edit({...draft,method})}>
                 {method==='BSP'?<><Network/>BSP</>:method==='Grid'?<><LayoutGrid/>グリッド</>:<><ScatterChart/>ランダム</>}
               </button>)}</div>
             <small>{rule==="stick" && draft.method!=="Grid"?"生成時に接続ルールを最短優先に戻します。":draft.method==='BSP'?'空間を二分割し、各区画に部屋を配置':draft.method==='Grid'?'等間隔の区画ごとに部屋を1つずつ配置':'重なりを避けて部屋をランダムに配置'}</small>
           </> : <>
-            専用配置 · {structures[structure][0]}
+            専用配置 · {structures[structure][0]}{question(structure)}
             <button className="back" type="button" onClick={()=>{setStructure('standard');go(null)}}>標準の部屋配置に戻す</button>
             <small>{structure==='hall'?'部屋サイズは左右の6部屋に適用します。':'区画に収まる範囲で部屋サイズを適用します。'}</small>
           </>}
         </section>
-        <section>マップサイズ
+        <section>マップサイズ{question("size")}
           {slider('width','幅',48,112)}{slider('height','高さ',32,72)}
         </section>
-        <section>部屋サイズ
+        <section>部屋サイズ{question("bounds")}
           {slider('min','最小',3,8)}{slider('max','最大',8,16)}
         </section>
-        <section><label htmlFor="seed">シード値</label>
+        <section><label htmlFor="seed">シード値</label>{question("seed")}
           <div className="seed"><input id="seed" required maxLength={64} value={draft.seed} onChange={e=>edit({...draft,seed:e.target.value})}/>
             <button type="button" title="シードをランダムに変更" onClick={()=>edit({...draft,seed:crypto.getRandomValues(new Uint32Array(1))[0].toString()})}><Dice5/></button>
           </div>
@@ -143,7 +169,7 @@ function App() {
         </section>
       </form>
       <article className={large?'large':''}>
-        <h2><MapIcon/>マップ<span className="size">{params.width} × {params.height}</span>
+        <h2><MapIcon/>マップ{question(structure)}<span className="size">{params.width} × {params.height}</span>
           <button className="right icon" aria-pressed={highlight} title="通路を強調" onClick={()=>setHighlight(!highlight)}><Route/></button>
           <button className="icon" aria-pressed={lines} title="マス目を表示" onClick={()=>toggle(!lines)}><Grid2X2/></button>
           <button className="icon" title="ダウンロード" onClick={()=>{play(false);download.current!.showModal()}}><Download/></button>
@@ -155,7 +181,7 @@ function App() {
               onClick={()=>{setStructure(key);go(null)}}>{structures[key][0]}</button>)}
         </div>
         {standard && <div className="rule">
-          <label>接続ルール
+          <div className="rule-title"><label>接続ルール
             <select value={rule} aria-label="接続ルール" onChange={e=>{
               const next=e.target.value as Rule
               if(next==='stick' && params.method!=='Grid') {
@@ -169,7 +195,7 @@ function App() {
                 {rules[key][0]}{key==='stick' && params.method!=='Grid'?'（グリッドに切替）':''}
               </option>)}
             </select>
-          </label>
+          </label>{question(rule)}</div>
           <small aria-live="polite">{rules[rule][1]}</small>
         </div>}
         {standard ? <div className="compare">
@@ -177,6 +203,7 @@ function App() {
             {(Object.keys(patterns) as Pattern[]).map(key=>
               <button key={key} title={patterns[key][1]} aria-pressed={key===pattern}
                 onClick={()=>{setPattern(key);go(null)}}>{key==='tree' && rule==='adjacent'?'基本':patterns[key][0]}</button>)}
+            {question(rule==='adjacent' && pattern==='tree'?'adjacent':pattern)}
           </div>
           <div className="shapes" role="group" aria-label="通路の引き方">
             {(['L','Z'] as const).map(key=>
@@ -185,14 +212,15 @@ function App() {
                   <path stroke="currentColor" strokeWidth="2" fill="none" d={key==='L'?'M3 3V16H17':'M1 4H10V16H19'}/>
                 </svg>{key==='L'?'L字':'二曲がり'}
               </button>)}
+            {question(shape)}
           </div>
           <small aria-live="polite">{patterns[pattern][1]}</small>
         </div> : <div className="compare special"><small aria-live="polite">{structures[structure][1]}</small></div>}
         <div className="tools">
-          <button aria-pressed={shortest} onClick={()=>{showShortest(!shortest);showGraph(false);if(!shortest)go(null)}}><Footprints/>最短経路</button>
-          <button aria-pressed={graph} onClick={()=>{showGraph(!graph);showShortest(false)}}><Network/>接続グラフ</button>
-          <button aria-pressed={stats} onClick={()=>showStats(!stats)}><ChartColumn/>統計</button>
-          <button className="right" aria-pressed={!!pinned} onClick={compare}><Columns2/>{pinned?'比較終了':'比較'}</button>
+          <button aria-pressed={shortest} onClick={()=>{showShortest(!shortest);showGraph(false);if(!shortest)go(null)}}><Footprints/>最短経路</button>{question("shortest")}
+          <button aria-pressed={graph} onClick={()=>{showGraph(!graph);showShortest(false)}}><Network/>接続グラフ</button>{question("graph")}
+          <button aria-pressed={stats} onClick={()=>showStats(!stats)}><ChartColumn/>統計</button>{question("stats")}
+          <button className="right" aria-pressed={!!pinned} onClick={compare}><Columns2/>{pinned?'比較終了':'比較'}</button>{question('compare')}
         </div>
         {pinned && <div className="pinbar"><small>A は固定中 · 設定変更と再生は B に反映</small>
           <button onClick={()=>restore(pinned.settings)}>B を A に戻す</button></div>}
@@ -205,14 +233,14 @@ function App() {
         <div className="info">
           {pinned && <b>B</b>}<span className="entry">入口</span><span className="exit">出口</span>
           <span className="right">{done && <b>最短 {data.stats.shortest} 歩</b>}{count} 部屋</span>
-          <strong className={done && connected===count?'ok':''}>{done && connected===count?<><CircleCheck/>全部屋に到達可能</>: '到達 '+connected+' / '+count}</strong>
+          <div className="reach-info"><strong className={done && connected===count?'ok':''}>{done && connected===count?<><CircleCheck/>全部屋に到達可能</>: '到達 '+connected+' / '+count}</strong>{question("reach")}</div>
         </div>
         {stats && <>
           {pinned && <small className="legend">A → B　差は B − A{!done?'（B は生成途中）':''}</small>}
-          <Stats a={pinned?.data} b={data} done={done}/>
+          <Stats question={question} a={pinned?.data} b={data} done={done}/>
         </>}
         <footer>
-          <div>生成過程 <small>{done?'生成完了':stage}</small><output className="right">{step} / {total}</output></div>
+          <div>生成過程 {question("standard")}<small>{done?'生成完了':stage}</small><output className="right">{step} / {total}</output></div>
           <input type="range" aria-label="生成過程" min="0" max={total} value={step} onChange={e=>go(+e.target.value)} style={{backgroundSize:step/total*100+'% 100%'}}/>
           <div className="controls">
             <button title="最初へ" disabled={!step} onClick={()=>go(0)}><SkipBack/></button>
@@ -225,6 +253,7 @@ function App() {
         </footer>
       </article>
     </main>
+    {guide && <Guide initial={guide} close={()=>openGuide(null)} apply={tryExample}/>}
     <dialog ref={help}><h2>使い方<button className="right icon" title="閉じる" onClick={()=>help.current!.close()}><X/></button></h2>
       <p>「比較」で現在の完成図を A に固定し、B の接続や構造を変えてください。統計は表示中の床を集計し、比較時は A から B の変化を示します。「生成プリセット」でサンプルを選び、隣のボタンで自分の設定を保存できます。</p>
       <p>接続グラフでは部屋を1点にまとめます。行き止まりは接続1本、分岐点は3本以上の部屋や通路マスです。同じ壁に連続する開口部は1つの出入口と数えます。最長一本道は部屋と分岐点を除いた連続通路のマス数です。床占有率は全マス中の部屋と通路の割合です。</p>

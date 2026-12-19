@@ -15,7 +15,7 @@ export type Settings = Routing & {
 
 
 
-export function place({width, height, min, max, seed, method}: Settings) {
+export function place({width, height, min, max, seed, method}: Settings, trial?:(room:Rect,blocked:boolean)=>void) {
   const rand = randomInt(seed)
   const steps: Step[] = []
   const zones = new Map<Rect,Rect>()
@@ -50,8 +50,10 @@ export function place({width, height, min, max, seed, method}: Settings) {
     const rooms: Rect[] = []
     for (let i=0; i<area.w*area.h/4; i++) {
       const r = sample(area)
-      if (rooms.some(a => a.x <= r.x+r.w && r.x <= a.x+a.w &&
-                          a.y <= r.y+r.h && r.y <= a.y+a.h)) continue
+      const blocked=rooms.some(a => a.x <= r.x+r.w && r.x <= a.x+a.w &&
+                          a.y <= r.y+r.h && r.y <= a.y+a.h)
+      trial?.(r,blocked)
+      if(blocked) continue
       rooms.push(r)
     }
     // Even the smallest map must offer more than one possible connection.

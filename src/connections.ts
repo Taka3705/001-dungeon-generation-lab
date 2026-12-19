@@ -72,7 +72,7 @@ function adjacent(rooms:Rect[],{width,height,zones}:Layout) {
   return [...edges.values()]
 }
 
-function sticks(rooms:Rect[],rand:Rand) {
+export function sticks(rooms:Rect[],rand:Rand, block?:(post:number,edge:Edge)=>void) {
   const sorted=[...rooms].sort((a,b)=>center(a).y-center(b).y || center(a).x-center(b).x)
   const cols=new Set(sorted.map(r=>center(r).x)).size
   // Each interior post sits among four rooms. Its wall blocks one of the
@@ -89,7 +89,9 @@ function sticks(rooms:Rect[],rand:Rand) {
     const walls=[key(i,j),key(i+1,j+1),key(j,j+1)]
     if(i<cols) walls.push(key(i,i+1))
     const options=walls.filter(k=>open.has(k))
-    open.delete(options[rand(0,options.length-1)])
+    const choice=options[rand(0,options.length-1)]
+    block?.(i,open.get(choice)!)
+    open.delete(choice)
   }
   return [...open.values()]
 }
