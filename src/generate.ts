@@ -15,6 +15,10 @@ export type Settings = Routing & {
 
 
 
+export function splitThreshold(min:number,max:number) {
+  return Math.max((min+2)*2,max+5)
+}
+
 export function place({width, height, min, max, seed, method}: Settings, trial?:(room:Rect,blocked:boolean)=>void) {
   const rand = randomInt(seed)
   const steps: Step[] = []
@@ -28,7 +32,7 @@ export function place({width, height, min, max, seed, method}: Settings, trial?:
   function divide(area: Rect): Rect[] {
     const { x,y,w,h } = area
     const limit = min + 2
-    const threshold = Math.max(limit * 2, max + 5)
+    const threshold = splitThreshold(min,max)
     if (Math.max(w,h) < threshold) {
       const room=sample(area)
       zones.set(room,area)

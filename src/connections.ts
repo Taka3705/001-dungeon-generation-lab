@@ -26,11 +26,13 @@ function pairs(rooms:Rect[]) {
   return rooms.flatMap((a,i)=>rooms.slice(i+1).map(b=>pair(a,b)))
 }
 
-function kruskal(rooms:Rect[],candidates:Edge[]) {
+type InspectEdge = (edge:Edge,accepted:boolean)=>void
+function kruskal(rooms:Rect[],candidates:Edge[],inspect?:InspectEdge) {
   const group=new Map(rooms.map(r=>[r,r]))
   const links:Edge[]=[], spare:Edge[]=[]
   for(const edge of candidates) {
     const a=group.get(edge.a)!, b=group.get(edge.b)!
+    inspect?.(edge,a!==b)
     if(a===b) spare.push(edge)
     else {
       links.push(edge)
@@ -72,7 +74,7 @@ function adjacent(rooms:Rect[],{width,height,zones}:Layout) {
   return [...edges.values()]
 }
 
-export function sticks(rooms:Rect[],rand:Rand, block?:(post:number,edge:Edge)=>void) {
+export function sticks(rooms:Rect[],rand:Rand, block?:(post:number,edge:Edge,options:Edge[])=>void) {
   const sorted=[...rooms].sort((a,b)=>center(a).y-center(b).y || center(a).x-center(b).x)
   const cols=new Set(sorted.map(r=>center(r).x)).size
   // Each interior post sits among four rooms. Its wall blocks one of the
@@ -90,7 +92,7 @@ export function sticks(rooms:Rect[],rand:Rand, block?:(post:number,edge:Edge)=>v
     if(i<cols) walls.push(key(i,i+1))
     const options=walls.filter(k=>open.has(k))
     const choice=options[rand(0,options.length-1)]
-    block?.(i,open.get(choice)!)
+    block?.(i,open.get(choice)!,options.map(k=>open.get(k)!))
     open.delete(choice)
   }
   return [...open.values()]
@@ -113,7 +115,7 @@ function grow(rooms:Rect[],edges:Edge[],depth:boolean,rand:Rand) {
   return links
 }
 
-export function planConnections(layout:Layout,rule:Rule,divided:boolean) {
+export function planConnections(layout:Layout,rule:Rule,divided:boolean,inspect?:InspectEdge) {
   const {left,right}=layout
   const rooms=[...left,...right]
   // Preserve the original seed output, including tie order for extra paths.
@@ -138,7 +140,7 @@ export function planConnections(layout:Layout,rule:Rule,divided:boolean) {
         const j=rand(0,i)
         const tmp=edges[i];edges[i]=edges[j];edges[j]=tmp
       }
-      return kruskal(group,edges).links
+      return kruskal(group,edges,inspect).links
     }
     return grow(group,edges,rule==='depth',rand)
   }

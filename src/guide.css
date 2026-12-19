@@ -71,3 +71,25 @@
   header h1{font-size:12px}
   .info .reach-info{width:100%;justify-content:flex-end}
 }
+
+
+.guide.reading{width:min(920px,96vw)}
+.lesson-stage{display:grid;grid-template-columns:1.08fr 1fr;background:#101218;border-radius:9px 9px 0 0;overflow:hidden}
+.lesson-stage .diagram{align-self:center}
+.pseudo{background:#14161e;border-left:1px solid var(--line);padding:14px 10px;align-content:center}
+.pseudo-heading{display:flex;align-items:center;justify-content:space-between;margin:0 8px 10px;font-size:13px;font-weight:600}
+.pseudo-heading span{font-size:11px;color:var(--muted);font-weight:400}
+.pseudo button{height:auto;width:100%;padding:8px 6px;justify-content:flex-start;align-items:baseline;text-align:left;color:#c2cada;font-weight:400;border:1px solid transparent;background:transparent}
+.pseudo button span{flex:0 0 20px;text-align:center;color:#9096ac;font:12px Consolas,monospace}
+.pseudo code{font:13px/1.6 Consolas,"Yu Gothic UI",monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.pseudo button[aria-current=step]{border-color:#825e2c;background:#392c1b;color:#ffd38d}
+.pseudo button[aria-current=step] span{color:var(--gold)}
+@media(max-width:760px){
+  .lesson-stage{grid-template-columns:100%}
+  .lesson-stage .diagram{height:clamp(130px,24dvh,230px)}
+  .lesson-note{min-height:84px}
+  .pseudo{padding:7px 4px;border-left:0;border-top:1px solid var(--line)}
+  .pseudo-heading{margin-bottom:4px}
+  .pseudo button{padding:5px 2px;gap:3px}
+  .pseudo code{font-size:12px}
+}
