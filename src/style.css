@@ -194,3 +194,12 @@ article.large>.maps{min-height:280px}
   .pinbar{padding:7px}
   .pinbar small{font-size:11px}
 }
+
+.rule{display:flex;align-items:center;gap:14px;padding:10px 18px;border-bottom:1px solid var(--line)}
+.rule label{display:flex;align-items:center;gap:10px;font-weight:600;white-space:nowrap;font-size:13px}
+.rule select{position:static;color:var(--gold);height:34px;width:166px}
+.rule small{line-height:1.5}
+@media(max-width:1000px){
+  .rule{align-items:stretch;flex-direction:column;gap:6px;padding:9px 12px}
+  .rule select{flex:1;width:auto}
+}

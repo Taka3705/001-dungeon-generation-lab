@@ -1,3 +1,4 @@
+import {rules,type Rule} from './connections'
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {Columns2, Footprints, ChartColumn, LayoutGrid, Route, BookOpen, X, SlidersHorizontal, RotateCcw, Dice5, Sparkles, Network, ScatterChart, Grid2X2, Download, Maximize, Minimize, Play, Pause, SkipBack, SkipForward, StepBack, StepForward, CircleCheck, Map as MapIcon} from 'lucide-react'
@@ -14,12 +15,13 @@ const labels = {split:'空間分割',room:'部屋配置',path:'通路接続'}
 function App() {
   const [draft,edit] = useState(defaults)
   const [params,apply] = useState(defaults)
+  const [rule,setRule] = useState<Rule>('nearest')
   const [pattern,setPattern] = useState<Pattern>('tree')
   const [shape,setShape] = useState<Shape>('L')
   const [structure,setStructure] = useState<Structure>('standard')
   const standard = structure==='standard'
-  const settings = useMemo(()=>standard ? {...params,structure,pattern,shape} :
-    {...params,structure},[params,structure,standard,pattern,shape])
+  const settings = useMemo(()=>standard ? {...params,structure,rule,pattern,shape} :
+    {...params,structure},[params,structure,standard,rule,pattern,shape])
   const steps = useMemo(()=>generate(settings),[settings])
   const total = steps.length
   const [cursor,seek] = useState<number|null>(null)
@@ -53,6 +55,7 @@ function App() {
     setPattern(s.pattern??'tree')
     setShape(s.shape??'L')
     const {method,width,height,min,max,seed}=s
+    setRule(s.rule??'nearest')
     run({method,width,height,min,max,seed})
   }
   const event = steps[step-1]
@@ -76,6 +79,7 @@ function App() {
 
   function go(n:number|null) { play(false); seek(n) }
   function run(settings:Settings) {
+    if(settings.method!=='Grid' && rule==='stick') setRule('nearest')
     edit(settings)
     apply(settings)
     go(null)
@@ -83,7 +87,7 @@ function App() {
   }
   function save(format:'png'|'json') {
     const link=document.createElement('a')
-    link.download='dungeon-'+(standard ? params.method+'-'+pattern+'-'+shape : structure)+'-'+step+'.'+format
+    link.download='dungeon-'+(standard ? params.method+'-'+rule+'-'+pattern+'-'+shape : structure)+'-'+step+'.'+format
     link.href=format==='png' ? canvas.current!.toDataURL() :
       URL.createObjectURL(new Blob([JSON.stringify({params:settings,step,...frame,stats:{...data.stats,shortest:done?data.stats.shortest:null},shortestPath:done?data.path:[]})],{type:'application/json'}))
     link.click()
@@ -109,7 +113,7 @@ function App() {
     </div></header>
     <main className="wrap">
       <form onSubmit={e=>{e.preventDefault();run(draft)}}>
-        <h2><SlidersHorizontal/>生成設定<button type="button" className="right icon" title="初期設定に戻す" onClick={()=>{setStructure("standard");setPattern("tree");setShape("L");run(defaults)}}><RotateCcw/></button></h2>
+        <h2><SlidersHorizontal/>生成設定<button type="button" className="right icon" title="初期設定に戻す" onClick={()=>{restore(defaults)}}><RotateCcw/></button></h2>
         <Presets settings={settings} restore={restore}/>
         <section>
           {standard ? <>
@@ -118,7 +122,7 @@ function App() {
               <button key={method} type="button" aria-pressed={draft.method===method} onClick={()=>edit({...draft,method})}>
                 {method==='BSP'?<><Network/>BSP</>:method==='Grid'?<><LayoutGrid/>グリッド</>:<><ScatterChart/>ランダム</>}
               </button>)}</div>
-            <small>{draft.method==='BSP'?'空間を二分割し、各区画に部屋を配置':draft.method==='Grid'?'等間隔の区画ごとに部屋を1つずつ配置':'重なりを避けて部屋をランダムに配置'}</small>
+            <small>{rule==="stick" && draft.method!=="Grid"?"生成時に接続ルールを最短優先に戻します。":draft.method==='BSP'?'空間を二分割し、各区画に部屋を配置':draft.method==='Grid'?'等間隔の区画ごとに部屋を1つずつ配置':'重なりを避けて部屋をランダムに配置'}</small>
           </> : <>
             専用配置 · {structures[structure][0]}
             <button className="back" type="button" onClick={()=>{setStructure('standard');go(null)}}>標準の部屋配置に戻す</button>
@@ -150,11 +154,29 @@ function App() {
             <button key={key} title={structures[key][1]} aria-pressed={key===structure}
               onClick={()=>{setStructure(key);go(null)}}>{structures[key][0]}</button>)}
         </div>
+        {standard && <div className="rule">
+          <label>接続ルール
+            <select value={rule} aria-label="接続ルール" onChange={e=>{
+              const next=e.target.value as Rule
+              if(next==='stick' && params.method!=='Grid') {
+                apply({...params,method:'Grid'})
+                edit({...draft,method:'Grid'})
+              }
+              setRule(next)
+              go(null)
+            }}>
+              {(Object.keys(rules) as Rule[]).map(key=><option value={key} key={key}>
+                {rules[key][0]}{key==='stick' && params.method!=='Grid'?'（グリッドに切替）':''}
+              </option>)}
+            </select>
+          </label>
+          <small aria-live="polite">{rules[rule][1]}</small>
+        </div>}
         {standard ? <div className="compare">
           <div className="modes" role="group" aria-label="接続パターン">
             {(Object.keys(patterns) as Pattern[]).map(key=>
               <button key={key} title={patterns[key][1]} aria-pressed={key===pattern}
-                onClick={()=>{setPattern(key);go(null)}}>{patterns[key][0]}</button>)}
+                onClick={()=>{setPattern(key);go(null)}}>{key==='tree' && rule==='adjacent'?'基本':patterns[key][0]}</button>)}
           </div>
           <div className="shapes" role="group" aria-label="通路の引き方">
             {(['L','Z'] as const).map(key=>
@@ -208,6 +230,7 @@ function App() {
       <p>接続グラフでは部屋を1点にまとめます。行き止まりは接続1本、分岐点は3本以上の部屋や通路マスです。同じ壁に連続する開口部は1つの出入口と数えます。最長一本道は部屋と分岐点を除いた連続通路のマス数です。床占有率は全マス中の部屋と通路の割合です。</p>
       <p>方式とサイズを選び、シード値を入力して「ダンジョンを生成」を押します。同じ設定とシード値で何度でも同じマップを生成できます。</p>
       <p>マップ上部で構造を選ぶと、現在のサイズとシードですぐに生成します。「標準」ではBSP・ランダム・グリッドを選んで生成できます。特殊構造では専用の部屋配置と通路を使います。</p>
+      <p>接続ルールはどの部屋を結ぶかを決めます。棒倒し法を選ぶとグリッド配置に切り替わります。BSPは分割区画、ランダムは各部屋から同時に広げた領域で隣接を判定します。外周必須と外周長距離では左右の領域に別々に適用します。</p>
       <p>マップ右上の通路アイコンで黄色の強調表示を切り替えられます。マップ上部の接続パターンと通路の引き方は即時に反映されます。現在の部屋と入口・出口は固定されます。外周は専用の経路を通り、L字と二曲がりは内側の部屋間に適用されます。最短歩数は入口から出口まで上下左右で測ります。</p>
       <p>再生ボタンやスライダーで生成過程を確認できます。BSP の破線は分割した区画です。完成時に最初の部屋を入口、最後の部屋を出口として表示します。</p>
       <p>到達判定は最初の部屋から上下左右に床と通路をたどり、各部屋の中心に到達できるかを調べます。</p>

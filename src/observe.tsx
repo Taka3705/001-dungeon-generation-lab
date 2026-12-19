@@ -1,3 +1,4 @@
+import {rules} from './connections'
 import {useEffect,useRef,useState,type RefObject} from 'react'
 import {BookmarkPlus,Trash2} from 'lucide-react'
 import {type Settings} from './generate'
@@ -20,7 +21,7 @@ export function MapView({sample,tag,view,done,canvas,step}:{
     draw(ref.current!,frame,done,lines,highlight,data,shortest,graph)
   },[ref,frame,done,lines,highlight,data,shortest,graph])
   const name=s.structure && s.structure!=='standard' ? structures[s.structure][0] :
-    [s.method,patterns[s.pattern??'tree'][0],s.shape==='Z'?'二曲がり':'L字'].join(' · ')
+    [s.method,rules[s.rule??'nearest'][0],s.rule==='adjacent' && s.pattern==='tree'?'基本':patterns[s.pattern??'tree'][0],s.shape==='Z'?'二曲がり':'L字'].join(' · ')
   return <div className="mapView">
     {tag && <div className="caption"><b>{tag}</b><div>{name}
       <small>{s.width} × {s.height}　部屋 {s.min}〜{s.max}　シード {s.seed}</small>
@@ -55,6 +56,8 @@ const base:Settings={seed:'Dungeon-001',method:'BSP',width:72,height:44,min:5,ma
 const demos:Preset[]=[
   {name:'枝分かれの地下道',settings:{...base,pattern:'tree',shape:'Z'}},
   {name:'外周の長い一本道',settings:{...base,pattern:'long',shape:'Z'}},
+  {name:'棒倒しの迷路',settings:{...base,method:'Grid',rule:'stick',pattern:'tree',shape:'L'}},
+  {name:'隣接全つなぎの街路',settings:{...base,method:'Grid',rule:'adjacent',pattern:'tree',shape:'L'}},
   {name:'格子の近道',settings:{...base,method:'Grid',pattern:'loop',shape:'L'}},
   {name:'小部屋の回廊',settings:{...base,method:'Random',min:3,max:8,pattern:'ring',shape:'Z'}},
   {name:'大迷路への挑戦',settings:{...base,width:96,height:60,structure:'maze'}},
@@ -67,6 +70,7 @@ function load():Preset[] {
     return list.filter(({name,settings:s})=>typeof name==='string' && typeof s?.seed==='string'
       && ['BSP','Random','Grid'].includes(s.method)
       && (!s.structure||Object.hasOwn(structures,s.structure))
+      && (s.rule===undefined || (Object.hasOwn(rules,s.rule) && (s.rule!=='stick'||s.method==='Grid')))
       && (!s.pattern||Object.hasOwn(patterns,s.pattern))
       && [s.width,s.height,s.min,s.max].every(Number.isInteger)
       && s.width>=48 && s.width<=112 && s.height>=32 && s.height<=72
