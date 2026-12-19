@@ -1,0 +1,123 @@
+import {useEffect,useRef,useState,type RefObject} from 'react'
+import {BookmarkPlus,Trash2} from 'lucide-react'
+import {type Settings} from './generate'
+import {structures} from './special'
+import {patterns} from './routing'
+import {draw} from './draw'
+import type {Analysis,Frame} from './analysis'
+
+export type Sample={settings:Settings;frame:Frame;data:Analysis}
+type View={lines:boolean;highlight:boolean;shortest:boolean;graph:boolean}
+export function MapView({sample,tag,view,done,canvas,step}:{
+  sample:Sample;tag?:'A'|'B';view:View;done:boolean
+  canvas?:RefObject<HTMLCanvasElement|null>;step?:number
+}) {
+  const local=useRef<HTMLCanvasElement>(null)
+  const ref=canvas??local
+  const {settings:s,frame,data}=sample
+  const {lines,highlight,shortest,graph}=view
+  useEffect(()=>{
+    draw(ref.current!,frame,done,lines,highlight,data,shortest,graph)
+  },[ref,frame,done,lines,highlight,data,shortest,graph])
+  const name=s.structure && s.structure!=='standard' ? structures[s.structure][0] :
+    [s.method,patterns[s.pattern??'tree'][0],s.shape==='Z'?'二曲がり':'L字'].join(' · ')
+  return <div className="mapView">
+    {tag && <div className="caption"><b>{tag}</b><div>{name}
+      <small>{s.width} × {s.height}　部屋 {s.min}〜{s.max}　シード {s.seed}</small>
+    </div></div>}
+    <div className="stage"><canvas ref={ref} aria-label={[tag,name,step==null?'固定':step+'ステップ'].join(' ')}/></div>
+  </div>
+}
+
+const metrics = [
+  ['shortest','最短歩数','歩'],['rooms','部屋数',''],['corridors','通路総延長','マス'],
+  ['longest','最長一本道','マス'],['ends','行き止まり',''],['forks','分岐点',''],
+  ['loops','独立ループ',''],['coverage','床占有率','%']
+] as const
+
+export function Stats({a,b,done}:{a?:Analysis;b:Analysis;done:boolean}) {
+  return <div className="stats">
+    {metrics.map(([id,title,unit])=>{
+      const left=a?.stats[id]
+      const right=id==='shortest' && !done ? null : b.stats[id]
+      const diff=left!=null && right!=null ? Math.round((right-left)*10)/10 : null
+      return <div key={id}>
+        <small>{title}</small>
+        <div>{a && <span>{left} → </span>}<b>{right??'—'}</b>{right!=null && <small>{unit}</small>}</div>
+        {diff!=null && <output>{diff>0?'+':''}{diff}{id==='coverage'?' pt':''}</output>}
+      </div>
+    })}
+  </div>
+}
+
+type Preset={name:string;settings:Settings}
+const base:Settings={seed:'Dungeon-001',method:'BSP',width:72,height:44,min:5,max:11}
+const demos:Preset[]=[
+  {name:'枝分かれの地下道',settings:{...base,pattern:'tree',shape:'Z'}},
+  {name:'外周の長い一本道',settings:{...base,pattern:'long',shape:'Z'}},
+  {name:'格子の近道',settings:{...base,method:'Grid',pattern:'loop',shape:'L'}},
+  {name:'小部屋の回廊',settings:{...base,method:'Random',min:3,max:8,pattern:'ring',shape:'Z'}},
+  {name:'大迷路への挑戦',settings:{...base,width:96,height:60,structure:'maze'}},
+]
+const key='dungeon-lab.presets.v1'
+function load():Preset[] {
+  try {
+    const list=JSON.parse(localStorage.getItem(key)??'[]')
+    if(!Array.isArray(list)) return []
+    return list.filter(({name,settings:s})=>typeof name==='string' && typeof s?.seed==='string'
+      && ['BSP','Random','Grid'].includes(s.method)
+      && (!s.structure||Object.hasOwn(structures,s.structure))
+      && (!s.pattern||Object.hasOwn(patterns,s.pattern))
+      && [s.width,s.height,s.min,s.max].every(Number.isInteger)
+      && s.width>=48 && s.width<=112 && s.height>=32 && s.height<=72
+      && s.min>=3 && s.min<=8 && s.max>=8 && s.max<=16)
+  } catch {return []}
+}
+
+export function Presets({settings,restore}:{settings:Settings;restore:(s:Settings)=>void}) {
+  const [saved,setSaved]=useState(load)
+  const [error,setError]=useState('')
+  const modal=useRef<HTMLDialogElement>(null)
+  const name=useRef<HTMLInputElement>(null)
+  function update(list:Preset[]) {
+    try {
+      localStorage.setItem(key,JSON.stringify(list))
+      setSaved(list)
+      setError('')
+      return true
+    } catch {
+      setError('ブラウザに保存できませんでした。空き容量とサイト設定を確認してください。')
+      return false
+    }
+  }
+  function save(){
+    const title=name.current!.value.trim()
+    if(!title || [...saved,...demos].some(p=>p.name===title)) {
+      setError('未使用の名前を入力してください。')
+      return
+    }
+    if(update([...saved,{name:title,settings}])) modal.current!.close()
+  }
+  return <div className="presets">
+    <select aria-label="生成プリセット" value="" onChange={e=>restore([...demos,...saved][+e.target.value].settings)}>
+      <option value="" disabled>生成プリセット</option>
+      <optgroup label="サンプル">{demos.map((p,i)=><option key={p.name} value={i}>{p.name}</option>)}</optgroup>
+      {!!saved.length && <optgroup label="保存済み">{saved.map((p,i)=><option key={p.name} value={i+demos.length}>{p.name}</option>)}</optgroup>}
+    </select>
+    <button type="button" title="設定を保存・管理" onClick={()=>{
+      setError('');name.current!.value='';modal.current!.showModal();name.current!.focus()
+    }}><BookmarkPlus/></button>
+    <dialog ref={modal}>
+      <h2>生成プリセット<button className="right" type="button" onClick={()=>modal.current!.close()}>閉じる</button></h2>
+      <p>生成済みの設定とシードをこのブラウザに保存します。比較中はBが対象です。</p>
+      <div className="seed"><input aria-label="プリセット名" ref={name} maxLength={32} placeholder="プリセット名"
+        onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();save()}}}/>
+        <button type="button" onClick={save}>保存</button></div>
+      {error && <p role="alert">{error}</p>}
+      {saved.map(p=><div key={p.name} className="saved">{p.name}
+        <button type="button" className="right icon" title={p.name+'を削除'} onClick={()=>{
+          if(confirm('「'+p.name+'」を削除しますか？')) update(saved.filter(item=>item!==p))
+        }}><Trash2/></button></div>)}
+    </dialog>
+  </div>
+}

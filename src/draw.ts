@@ -1,6 +1,7 @@
+import type {Analysis} from './analysis'
 import {center, type replay} from './events'
 
-export function draw(canvas: HTMLCanvasElement, frame: ReturnType<typeof replay>, done: boolean, gridLines: boolean, highlight: boolean) {
+export function draw(canvas: HTMLCanvasElement, frame: ReturnType<typeof replay>, done: boolean, gridLines: boolean, highlight: boolean, data:Analysis, shortest:boolean, graph:boolean) {
   const {grid,rooms,splits} = frame
   const ctx = canvas.getContext('2d')!
   const tile = 16
@@ -76,7 +77,49 @@ export function draw(canvas: HTMLCanvasElement, frame: ReturnType<typeof replay>
     box(x-3,y-13,6,13,'#ffcd42')
     box(x-2,y-6,5,7,'#fffbd1')
   })
+  const at = (v:number)=>v*tile+tile/2
+  if (graph) {
+    box(0,0,w,h,'#090c16db')
+    ctx.setLineDash([])
+    ctx.strokeStyle='#afb8dd'
+    ctx.lineWidth=5
+    ctx.beginPath()
+    for(const [a,b] of data.edges) {
+      const p=data.points[a], q=data.points[b]
+      ctx.moveTo(at(p.x),at(p.y))
+      ctx.lineTo(at(q.x),at(q.y))
+    }
+    ctx.stroke()
+    data.points.forEach(({x,y},i)=>{
+      const room=i<rooms.length
+      if(!room && data.degree[i]===2) return
+      if (room && done && (i===0 || i===rooms.length-1)) return
+      ctx.beginPath()
+      ctx.arc(at(x),at(y),room?23:8,0,2*Math.PI)
+      ctx.fillStyle=room?'#212945':data.degree[i]>=3?'#ffbf55':'#d78bb3'
+      ctx.fill()
+      if(room){
+        ctx.stroke()
+        ctx.font='bold 28px monospace'
+        ctx.fillStyle='#fff'
+        ctx.textAlign='center'
+        ctx.textBaseline='middle'
+        ctx.fillText(String(i+1),at(x),at(y)+1)
+      }
+    })
+  }
   if (!done) return
+  if (shortest && data.path.length) {
+    ctx.beginPath()
+    ctx.lineJoin='round'
+    for(const p of data.path) ctx.lineTo(at(p.x),at(p.y))
+    ctx.strokeStyle='#122337'
+    ctx.lineWidth=14
+    ctx.stroke()
+    ctx.strokeStyle='#52ecff'
+    ctx.lineWidth=8
+    ctx.stroke()
+  }
   const markers = [
     ['#55ecc1',['000000000','000111000','001111100','011111110','011000110','011000110','011000110','111000111']],
     ['#fa829c',['000001111','000001111','000111111','000111111','011111111','011111111','111111111']]

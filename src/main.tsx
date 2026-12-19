@@ -1,11 +1,12 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {createRoot} from 'react-dom/client'
-import {LayoutGrid, Route, BookOpen, X, SlidersHorizontal, RotateCcw, Dice5, Sparkles, Network, ScatterChart, Grid2X2, Download, Maximize, Minimize, Play, Pause, SkipBack, SkipForward, StepBack, StepForward, CircleCheck, Map as MapIcon} from 'lucide-react'
+import {Columns2, Footprints, ChartColumn, LayoutGrid, Route, BookOpen, X, SlidersHorizontal, RotateCcw, Dice5, Sparkles, Network, ScatterChart, Grid2X2, Download, Maximize, Minimize, Play, Pause, SkipBack, SkipForward, StepBack, StepForward, CircleCheck, Map as MapIcon} from 'lucide-react'
 import {generate, type Settings} from './generate'
 import {structures, type Structure} from './special'
 import {patterns, type Pattern, type Shape} from './routing'
-import {replay, distances} from './events'
-import {draw} from './draw'
+import {replay} from './events'
+import {analyze} from './analysis'
+import {MapView,Stats,Presets,type Sample} from './observe'
 import './style.css'
 
 const defaults: Settings = {method:'BSP',width:72,height:44,min:5,max:11,seed:'Dungeon-001'}
@@ -33,15 +34,34 @@ function App() {
   const download = useRef<HTMLDialogElement>(null)
   const frame = useMemo(()=>replay(params.width,params.height,steps,step),[params,steps,step])
   const done = step===total
-  const lengths = distances(frame)
-  const connected = lengths.filter(n=>n>=0).length
+  const data = useMemo(()=>analyze(frame),[frame])
+  const {connected}=data
+  const [pinned,pin] = useState<Sample>()
+  const [stats,showStats] = useState(false)
+  const [shortest,showShortest] = useState(false)
+  const [graph,showGraph] = useState(false)
+  const view={lines,highlight,shortest,graph}
+  function compare() {
+    if(pinned){pin(undefined);return}
+    go(null)
+    const completed=replay(params.width,params.height,steps)
+    pin({settings,frame:completed,data:analyze(completed)})
+    showStats(true)
+  }
+  function restore(s:Settings) {
+    setStructure(s.structure??'standard')
+    setPattern(s.pattern??'tree')
+    setShape(s.shape??'L')
+    const {method,width,height,min,max,seed}=s
+    run({method,width,height,min,max,seed})
+  }
   const event = steps[step-1]
   const stage = !event ? '開始前' : event.kind==='path' && event.role==='perimeter' ? '外周掘削'
     : event.kind==='path' && event.role==='shortcut' ? '近道追加'
     : event.kind==='path' && event.role==='maze' ? '迷路掘削'
     : event.kind==='path' && event.role==='mesh' ? '格子通路' : labels[event.kind]
   const count = frame.rooms.length
-  useEffect(()=>draw(canvas.current!,frame,done,lines,highlight),[frame,done,lines,highlight])
+
   useEffect(()=>{
     if (!playing) return
     if (done) { play(false); return }
@@ -65,7 +85,7 @@ function App() {
     const link=document.createElement('a')
     link.download='dungeon-'+(standard ? params.method+'-'+pattern+'-'+shape : structure)+'-'+step+'.'+format
     link.href=format==='png' ? canvas.current!.toDataURL() :
-      URL.createObjectURL(new Blob([JSON.stringify({params:settings,step,...frame})],{type:'application/json'}))
+      URL.createObjectURL(new Blob([JSON.stringify({params:settings,step,...frame,stats:{...data.stats,shortest:done?data.stats.shortest:null},shortestPath:done?data.path:[]})],{type:'application/json'}))
     link.click()
     if(format==='json') setTimeout(()=>URL.revokeObjectURL(link.href),1000)
     download.current!.close()
@@ -90,6 +110,7 @@ function App() {
     <main className="wrap">
       <form onSubmit={e=>{e.preventDefault();run(draft)}}>
         <h2><SlidersHorizontal/>生成設定<button type="button" className="right icon" title="初期設定に戻す" onClick={()=>{setStructure("standard");setPattern("tree");setShape("L");run(defaults)}}><RotateCcw/></button></h2>
+        <Presets settings={settings} restore={restore}/>
         <section>
           {standard ? <>
             部屋配置
@@ -145,12 +166,29 @@ function App() {
           </div>
           <small aria-live="polite">{patterns[pattern][1]}</small>
         </div> : <div className="compare special"><small aria-live="polite">{structures[structure][1]}</small></div>}
-        <div className="stage"><canvas ref={canvas} aria-label={(standard ? params.method : structures[structure][0])+' ダンジョン '+step+'ステップ'}/></div>
+        <div className="tools">
+          <button aria-pressed={shortest} onClick={()=>{showShortest(!shortest);showGraph(false);if(!shortest)go(null)}}><Footprints/>最短経路</button>
+          <button aria-pressed={graph} onClick={()=>{showGraph(!graph);showShortest(false)}}><Network/>接続グラフ</button>
+          <button aria-pressed={stats} onClick={()=>showStats(!stats)}><ChartColumn/>統計</button>
+          <button className="right" aria-pressed={!!pinned} onClick={compare}><Columns2/>{pinned?'比較終了':'比較'}</button>
+        </div>
+        {pinned && <div className="pinbar"><small>A は固定中 · 設定変更と再生は B に反映</small>
+          <button onClick={()=>restore(pinned.settings)}>B を A に戻す</button></div>}
+        <div className={pinned?'maps pair':'maps'}>
+          {pinned && <MapView tag="A" sample={pinned} view={view} done/>}
+          <MapView tag={pinned?'B':undefined} sample={{settings,frame,data}} view={view} done={done} canvas={canvas} step={step}/>
+        </div>
+        {graph && <small className="legend">数字は部屋番号、金色は通路の分岐、ピンクは通路の端です。</small>}
+        {shortest && <small className="legend">水色の線は入口から出口までの最短経路です。完成図で表示します。</small>}
         <div className="info">
-          <span className="entry">入口</span><span className="exit">出口</span>
-          <span className="right">{done && <b>最短 {lengths.at(-1)} 歩</b>}{count} 部屋</span>
+          {pinned && <b>B</b>}<span className="entry">入口</span><span className="exit">出口</span>
+          <span className="right">{done && <b>最短 {data.stats.shortest} 歩</b>}{count} 部屋</span>
           <strong className={done && connected===count?'ok':''}>{done && connected===count?<><CircleCheck/>全部屋に到達可能</>: '到達 '+connected+' / '+count}</strong>
         </div>
+        {stats && <>
+          {pinned && <small className="legend">A → B　差は B − A{!done?'（B は生成途中）':''}</small>}
+          <Stats a={pinned?.data} b={data} done={done}/>
+        </>}
         <footer>
           <div>生成過程 <small>{done?'生成完了':stage}</small><output className="right">{step} / {total}</output></div>
           <input type="range" aria-label="生成過程" min="0" max={total} value={step} onChange={e=>go(+e.target.value)} style={{backgroundSize:step/total*100+'% 100%'}}/>
@@ -166,13 +204,15 @@ function App() {
       </article>
     </main>
     <dialog ref={help}><h2>使い方<button className="right icon" title="閉じる" onClick={()=>help.current!.close()}><X/></button></h2>
+      <p>「比較」で現在の完成図を A に固定し、B の接続や構造を変えてください。統計は表示中の床を集計し、比較時は A から B の変化を示します。「生成プリセット」でサンプルを選び、隣のボタンで自分の設定を保存できます。</p>
+      <p>接続グラフでは部屋を1点にまとめます。行き止まりは接続1本、分岐点は3本以上の部屋や通路マスです。同じ壁に連続する開口部は1つの出入口と数えます。最長一本道は部屋と分岐点を除いた連続通路のマス数です。床占有率は全マス中の部屋と通路の割合です。</p>
       <p>方式とサイズを選び、シード値を入力して「ダンジョンを生成」を押します。同じ設定とシード値で何度でも同じマップを生成できます。</p>
       <p>マップ上部で構造を選ぶと、現在のサイズとシードですぐに生成します。「標準」ではBSP・ランダム・グリッドを選んで生成できます。特殊構造では専用の部屋配置と通路を使います。</p>
       <p>マップ右上の通路アイコンで黄色の強調表示を切り替えられます。マップ上部の接続パターンと通路の引き方は即時に反映されます。現在の部屋と入口・出口は固定されます。外周は専用の経路を通り、L字と二曲がりは内側の部屋間に適用されます。最短歩数は入口から出口まで上下左右で測ります。</p>
       <p>再生ボタンやスライダーで生成過程を確認できます。BSP の破線は分割した区画です。完成時に最初の部屋を入口、最後の部屋を出口として表示します。</p>
       <p>到達判定は最初の部屋から上下左右に床と通路をたどり、各部屋の中心に到達できるかを調べます。</p>
     </dialog>
-    <dialog ref={download}><h2>表示中のマップを保存<button className="right icon" title="閉じる" onClick={()=>download.current!.close()}><X/></button></h2>
+    <dialog ref={download}><h2>{pinned?"B のマップを保存":"表示中のマップを保存"}<button className="right icon" title="閉じる" onClick={()=>download.current!.close()}><X/></button></h2>
       <div className="methods"><button onClick={()=>save('png')}>PNG 画像</button><button onClick={()=>save('json')}>JSON データ</button></div>
     </dialog>
   </>

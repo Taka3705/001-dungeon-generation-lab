@@ -26,8 +26,9 @@ export function replay(width: number, height: number, steps: Step[], count = ste
 }
 
 // Measure the carved map, including incidental junctions between corridors.
-export function distances({grid, rooms}: ReturnType<typeof replay>) {
-  if (!rooms.length) return []
+export function explore({grid, rooms}: ReturnType<typeof replay>) {
+  const path:Point[] = []
+  if (!rooms.length) return {lengths:[],path}
   const dist = grid.map(row => row.map(() => -1))
   const start = center(rooms[0])
   const queue = [start]
@@ -40,10 +41,23 @@ export function distances({grid, rooms}: ReturnType<typeof replay>) {
       queue.push({x:nx,y:ny})
     }
   }
-  return rooms.map(room => {
+  const lengths = rooms.map(room => {
     const {x,y} = center(room)
     return dist[y][x]
   })
+  let p = center(rooms[rooms.length-1])
+  while(dist[p.y][p.x]>=0) {
+    path.push(p)
+    const {x,y}=p
+    if (!dist[y][x]) break
+    p = [{x:x-1,y},{x:x+1,y},{x,y:y-1},{x,y:y+1}]
+      .find(q=>dist[q.y]?.[q.x]===dist[y][x]-1)!
+  }
+  return {lengths,path:path.reverse()}
+}
+
+export function distances(frame: ReturnType<typeof replay>) {
+  return explore(frame).lengths
 }
 
 export function reachable(frame: ReturnType<typeof replay>) {
