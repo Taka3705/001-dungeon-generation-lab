@@ -1,3 +1,4 @@
+import {backtrack,type SearchOptions} from './backtrack'
 import {constrained,modes,type Job} from './reroute'
 import {pathfinder} from './astar'
 import {center, type Point, type Rect, type Step} from './events'
@@ -12,10 +13,10 @@ export const patterns = {
 } as const
 export type Pattern = keyof typeof patterns
 export const shapes=['L','Z','AStar'] as const
-export const strategies=['AStar',...modes] as const
-export const allShapes=[...shapes,...modes] as const
+export const strategies=['AStar',...modes,'Backtrack'] as const
+export const allShapes=[...shapes,...modes,'Backtrack'] as const
 export type Shape=typeof allShapes[number]
-export const shapeNames={L:'L字',Z:'二曲がり',AStar:'A*',Strict:'厳格版',Order:'順番最適化',Partial:'部分再探索'}
+export const shapeNames={L:'L字',Z:'二曲がり',AStar:'A*',Strict:'厳格版',Order:'順番最適化',Partial:'部分再探索',Backtrack:'バックトラッキング'}
 export type Routing = {pattern?: Pattern; shape?: Shape; rule?: Rule}
 
 
@@ -49,7 +50,7 @@ function routes({a,b}:Edge, shape:'L'|'Z') {
   return [trace(p,{x:p.x,y},{x:q.x,y},q)]
 }
 
-export function connect(layout:Layout,{pattern='tree',shape='L',rule='nearest'}:Routing,plan?:ReturnType<typeof planConnections>) {
+export function connect(layout:Layout,{pattern='tree',shape='L',rule='nearest'}:Routing,plan?:ReturnType<typeof planConnections>,options?:SearchOptions) {
   const {left,right,width,height} = layout
   const steps: Step[] = [...layout.steps]
   const rooms = [...left,...right]
@@ -76,6 +77,8 @@ export function connect(layout:Layout,{pattern='tree',shape='L',rule='nearest'}:
   function run(){
     if(shape==='L'||shape==='Z'||shape==='AStar'){
       for(const {edge,role} of jobs) dig(route(edge,shape),role)
+    }else if(shape==='Backtrack'){
+      steps.push(...backtrack(floor,rooms,divided?new Set(left):undefined,jobs,options))
     }else steps.push(...constrained(floor,rooms,divided?new Set(left):undefined,jobs,shape))
   }
   if(pattern!=='loop') run()

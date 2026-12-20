@@ -210,3 +210,6 @@ article.large>.maps{min-height:280px}
 
 
 .caption small+small{white-space:normal;color:#88e1ce}
+
+
+.strategies .route-open{color:var(--gold);background:#352c24;border-color:#755c33}

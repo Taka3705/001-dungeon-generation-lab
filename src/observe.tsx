@@ -56,6 +56,7 @@ export function Stats({a,b,done,question}:{question:(t:Topic)=>React.ReactNode;a
 type Preset={name:string;settings:Settings}
 const base:Settings={seed:'Dungeon-001',method:'BSP',width:72,height:44,min:5,max:11}
 const demos:Preset[]=[
+  {name:'掘削順と競合を調べる',settings:{...base,method:'Random',rule:'prim',shape:'Backtrack',seed:'Dungeon-001#51'}},
   {name:'A* の交差を比較',settings:{...base,method:'Random',rule:'prim',shape:'AStar',seed:'Dungeon-001#6'}},
   {name:'枝分かれの地下道',settings:{...base,pattern:'tree',shape:'Z'}},
   {name:'外周の長い一本道',settings:{...base,pattern:'long',shape:'Z'}},

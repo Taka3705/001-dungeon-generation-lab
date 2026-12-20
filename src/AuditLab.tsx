@@ -1,3 +1,4 @@
+import {RouteLab} from './RouteLab'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {Bookmark,ChevronLeft,ChevronRight,Play,Trash2,X} from 'lucide-react'
 import {RepairLab} from './RepairLab'
@@ -6,7 +7,7 @@ import {draw} from './draw'
 import {rules} from './connections'
 import {patterns,allShapes,strategies,shapes,shapeNames} from './routing'
 import type {Settings} from './generate'
-import {compareShapes,legacyIndices,applicable,checks,columns,describe,experimental,filters,methods,reproduce,rows,seedAt,variants,type Config,type Scan} from './audit'
+import {performanceStats,compareShapes,legacyIndices,applicable,checks,columns,describe,experimental,filters,methods,reproduce,rows,seedAt,variants,type Config,type Scan} from './audit'
 import './audit.css'
 
 type RecordCase={base:Config;variant:number}
@@ -32,6 +33,7 @@ function CaseView({selection,back,save,saved,apply}:{
   const [index,choose]=useState(0)
   const base=useMemo(()=>({...selection.base,seed:list?.[index]??selection.base.seed}),[selection,index])
   const {frame,flags,marks,routing}=useMemo(()=>reproduce(base,v),[base,v])
+  const [lab,openLab]=useState(false)
   const [repair,compare]=useState(false)
   const [focus,highlight]=useState(filter)
   const active=flags&focus || flags
@@ -69,6 +71,7 @@ function CaseView({selection,back,save,saved,apply}:{
         switchTo(variants.findIndex(t=>t.structure===v.structure&&t.rule===v.rule&&t.method===v.method&&t.pattern===v.pattern&&t.shape===shape))
         highlight(63)
       }}>{shapeNames[shape]}</button>)}
+      {!experimental(v)&&<button onClick={()=>openLab(true)}>競合分析・掘削順の編集</button>}
       {list&&<small>シード一覧は選択元の {shapeNames[variants[selection.variant].shape]} の検出結果です。</small>}
     </div>}
     <div className="audit-case">
@@ -86,11 +89,13 @@ function CaseView({selection,back,save,saved,apply}:{
         {!flags&&<p>現在の判定では該当なし</p>}
       </div>
     </div>
+    {lab&&<RouteLab settings={{...base,...v}} close={()=>openLab(false)}/>}
     {repair&&<RepairLab initial={{...base,...v}} close={()=>compare(false)}/>}
   </>
 }
 function Heatmap({report,filter,select}:{report:Scan;filter:number;select:(s:Selection)=>void}){
   const {base,count,results}=report
+  const [timing,showTime]=useState(false)
   const hits=results.map(flags=>flags.reduce((n,f)=>n+Number(!!(filter&f)),0))
   const total=variants.filter(v=>applicable(v)&filter).length*count
   function open(i:number){
@@ -100,10 +105,12 @@ function Heatmap({report,filter,select}:{report:Scan;filter:number;select:(s:Sel
   function cell(i:number){
     const v=variants[i],rate=hits[i]/count
     const eligible=!!(applicable(v)&filter)
+    const time=(report.elapsed[i]/count).toFixed(3)
     const label=describe(v)+'　'+(eligible?hits[i]+' / '+count+' 件':'対象外')
     return <button className={'heat level'+(!eligible?'X':!rate?0:rate<=.1?1:rate<=.3?2:rate<=.6?3:4)}
-      key={i} title={label} aria-label={label} disabled={!hits[i]} onClick={()=>open(i)}>
+      key={i} title={label+' · '+time+' ms'} aria-label={label+(timing?' · '+time+' ms':'')} disabled={!hits[i]} onClick={()=>open(i)}>
       {eligible?Number((rate*100).toFixed(1))+'%':'—'}
+      {timing&&<small>{time}</small>}
     </button>
   }
   const [group,changeGroup]=useState(true)
@@ -118,11 +125,20 @@ function Heatmap({report,filter,select}:{report:Scan;filter:number;select:(s:Sel
       <small>{configLabel(base)}　{seedAt(base,count,0)}{count>1?' 〜 #'+count:''}</small>
     </div>
     <div className="audit-bar">
-      <button aria-pressed={astar} onClick={()=>changeGroup(true)}>A* 4方式</button>
+      <button aria-pressed={astar} onClick={()=>changeGroup(true)}>A* 5方式</button>
       <button aria-pressed={!astar} disabled={filter===32} onClick={()=>changeGroup(false)}>通路形状</button>
       <small>上の件数は全方式の合計。下の比較は標準構造のみ・絞り込み前です。</small>
     </div>
-    {astar?<><div className="strategy-summary">
+    <div className="speed-summary">
+      {performanceStats(report,astar).map(({shape,ms,hits,total,rate})=><div key={shape}>
+        <b>{shapeNames[shape]}</b>
+        <div>異常率 {fmt.format(rate)}%</div>
+        <small>{hits.toLocaleString()} / {total.toLocaleString()} 件</small>
+        <div>平均 {ms.toFixed(3)} ms</div>
+      </div>)}
+    </div>
+    <small>同じシード列で標準80通りを比較。異常率はエラーか警告が出たマップの割合です。時間は配置から床の展開までの1件平均で、診断と描画を除きます。端末や負荷で変動するため、各100回以上を推奨します。</small>
+    {astar?<><div className="strategy-wrap"><div className="strategy-summary">
       <b>マップ発生率</b>
       {strategies.map(s=><b key={s}>{s==='AStar'?'通常':shapeNames[s]}</b>)}
       {compareShapes(report,true).map(({name,bit,stats})=><div className="summary-row" key={bit}>
@@ -132,7 +148,7 @@ function Heatmap({report,filter,select}:{report:Scan;filter:number;select:(s:Sel
           {i>0&&bit!==32&&<small className={rate<stats[0].rate?'lower':rate>stats[0].rate?'danger':''}>{delta(rate-stats[0].rate)}</small>}
         </div>)}
       </div>)}
-    </div>
+    </div></div>
     <small>下段は通常 A* との差。マイナスは減少。制約緩和は1本以上を通常方式に戻したマップの割合で、異常とは別集計です。</small></>:<>
     <div className="shape-summary">
       <div><b>通路別の発生率</b><small>標準のみ・絞り込み前</small></div>
@@ -145,11 +161,11 @@ function Heatmap({report,filter,select}:{report:Scan;filter:number;select:(s:Sel
       </div>)}
     </div>
     <small>差は発生率のポイント差です。マイナスは A* で減少。交差には重複を含みます。</small></>}
-    <div className="heat-key">該当セルを選んで再現
+    <div className="heat-key"><button aria-pressed={timing} onClick={()=>showTime(!timing)}>平均時間を併記（ms）</button>該当セルを選んで再現
       {['0%','≤10%','≤30%','≤60%','>60%','対象外'].map((label,i)=>
         <span key={label} className={'level'+(i===5?'X':i)}>{label}</span>)}
     </div>
-    <div className={astar?"heat-scroll four":"heat-scroll"}>
+    <div className={`heat-scroll ${astar?"five":""}`}>
       <table><thead><tr><th>配置・接続ルール</th>
         {columns.map(k=><th key={k} colSpan={shown.length}>{k==='tree'?'ツリー / 基本':patterns[k][0]}</th>)}
       </tr><tr><th>通路形状 →</th>

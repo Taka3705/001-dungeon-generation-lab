@@ -1,3 +1,4 @@
+import {RouteLab} from './RouteLab'
 import {corridorFlags} from './audit'
 import {routingStats} from './reroute'
 import {AuditLab} from './AuditLab'
@@ -21,6 +22,7 @@ const defaults: Settings = {method:'BSP',width:72,height:44,min:5,max:11,seed:'D
 const labels = {split:'空間分割',room:'部屋配置',path:'通路接続'}
 function App() {
   const [guide,openGuide]=useState<Topic|'index'|null>(null)
+  const [routesOpen,showRoutes]=useState(false)
   const [audit,setAudit]=useState(false)
   const [lab,openLab]=useState<Settings>()
   function inspect(){
@@ -242,10 +244,12 @@ function App() {
           {shape!=='L'&&shape!=='Z'&&<div className="strategies" role="group" aria-label="A* の探索方式">
             {strategies.map(mode=><button key={mode} aria-pressed={mode===shape} onClick={()=>{setShape(mode);go(null)}}>
               {mode==='AStar'?'通常':shapeNames[mode]}</button>)}
+            <button className="route-open" onClick={()=>{play(false);showRoutes(true)}}>競合分析・掘削順の編集</button>
             <small aria-live="polite">{{
               AStar:'交差・隣接・第三の部屋の通過に高いコストを設定します。',
               Strict:'既存通路との交差・上下左右の隣接、第三の部屋の通過・隣接を禁止します。',
               Order:'ペアの入れ替えや逆順などを最大4回試し、制約緩和の少ない順番を採用します。',
+              Backtrack:'大きく迂回したペアを優先し、競合時は掘削順を巻き戻して最大10回再探索します。',
               Partial:'厳格版で詰まったとき、干渉する通路だけを外して引き直します。'
             }[shape]}</small>
             {shape!=='AStar'&&<small>完成時の再試行 {routing.retries} 回　制約緩和 {routing.relaxed} / {routing.order.length} 本（接続できない場合は通常方式）
@@ -289,6 +293,7 @@ function App() {
         </footer>
       </article>
     </main>
+    {routesOpen&&<RouteLab settings={settings} close={()=>showRoutes(false)}/>}
     {audit && <AuditLab base={{width:draft.width,height:draft.height,min:draft.min,max:draft.max,seed:draft.seed||params.seed}}
       close={()=>setAudit(false)} apply={s=>{setAudit(false);restore(s);showStats(true);showGraph(false);showShortest(false)}}/>}
     {lab && <RepairLab initial={lab} close={()=>openLab(undefined)}/>}

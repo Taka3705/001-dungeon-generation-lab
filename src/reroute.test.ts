@@ -60,7 +60,7 @@ it('keeps every planned pair even after failed retries, shortcuts and split rout
 it('reports relaxation separately and preserves v2 case indices',()=>{
   const report=scan(base,1,()=>{})
   const stats=compareShapes(report,true)
-  expect(stats.map(row=>row.stats.map(s=>s.total))).toEqual([[13,13,13,13],[80,80,80,80],[80,80,80,80],[0,80,80,80]])
+  expect(stats.map(row=>row.stats.map(s=>s.total))).toEqual([[13,13,13,13,13],[80,80,80,80,80],[80,80,80,80,80],[0,80,80,80,80]])
   expect(variants[247].structure).toBe('maze')
   const relaxed=reproduce(base,{...variant,shape:'Strict'})
   expect(relaxed.flags&32).toBe(32)

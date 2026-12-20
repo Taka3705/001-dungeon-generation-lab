@@ -1,6 +1,6 @@
 import {modes,routingStats} from './reroute'
 import {analyze,type Analysis,type Frame} from './analysis'
-import {planConnections,rules,type Rule} from './connections'
+import {rules,type Rule} from './connections'
 import {center,explore,replay,type Point,type Step} from './events'
 import {generate,place,type Settings} from './generate'
 import {bspSticks,regions} from './repair'
@@ -29,7 +29,8 @@ const original:Variant[]=[
 ]
 // Keep v2 saved indices stable by appending new shapes.
 export const variants:Variant[]=[...original,...original.flatMap(v=>
-  v.shape==='AStar'?modes.map(shape=>({...v,shape})):[])]
+  v.shape==='AStar'?modes.map(shape=>({...v,shape})):[]),
+  ...original.filter(v=>v.shape==='AStar').map(v=>({...v,shape:'Backtrack' as const}))]
 export const experimental=(v:Variant)=>v.structure==='standard' && v.method==='BSP' && v.rule==='stick'
 export function applicable(v:Variant){
   if(v.structure!=='standard') return 1
@@ -143,7 +144,7 @@ export function corridorFlags({grid,rooms}:Frame,steps:Step[],marks?:Record<numb
 }
 
 export type Config=Pick<Settings,'width'|'height'|'min'|'max'|'seed'>
-export type Scan={base:Config;count:number;results:Uint8Array[]}
+export type Scan={base:Config;count:number;results:Uint8Array[];elapsed:number[]}
 // v1 stored numeric indices before A* was added.
 export const legacyIndices=original.flatMap((v,i)=>v.shape==='AStar'?[]:[i])
 
@@ -164,38 +165,48 @@ export function compareShapes({count,results}:Scan,astar=false){
 export function seedAt(base:Config,count:number,i:number){
   return count===1?base.seed:base.seed+'#'+(i+1)
 }
-function generator(base:Config){
-  const layouts=new Map<string,ReturnType<typeof place>>()
-  const plans=new Map<string,ReturnType<typeof planConnections>>()
-  return (v:Variant)=>{
-    const settings={...base,...v}
-    let steps:Step[],leftCount=0
-    if(v.structure!=='standard') steps=generate(settings)
-    else{
-      if(!layouts.has(v.method)) layouts.set(v.method,place(settings))
-      const layout=layouts.get(v.method)!
-      leftCount=layout.left.length
-      const split=v.pattern==='required'||v.pattern==='long'
-      const key=v.method+v.rule+split
-      if(!plans.has(key)) plans.set(key,experimental(v)?bspSticks(layout,base.seed):planConnections(layout,v.rule,split))
-      steps=connect(layout,v,plans.get(key))
-    }
-    return {frame:replay(base.width,base.height,steps),steps,leftCount}
+function build(base:Config,v:Variant){
+  const settings={...base,...v}
+  let steps:Step[],leftCount=0
+  if(v.structure!=='standard') steps=generate(settings)
+  else{
+    const layout=place(settings)
+    leftCount=layout.left.length
+    steps=connect(layout,v,experimental(v)?bspSticks(layout,base.seed):undefined)
   }
+  return {frame:replay(base.width,base.height,steps),steps,leftCount}
 }
 export function reproduce(base:Config,v:Variant){
-  const {frame,steps,leftCount}=generator(base)(v)
+  const {frame,steps,leftCount}=build(base,v)
   return {frame,routing:routingStats(steps),...diagnose(frame,steps,v,leftCount)}
 }
 export function scan(base:Config,count:number,progress:(n:number)=>void):Scan{
   const results=variants.map(()=>new Uint8Array(count))
+  const elapsed=variants.map(()=>0)
   for(let i=0;i<count;i++){
-    const build=generator({...base,seed:seedAt(base,count,i)})
+    const config={...base,seed:seedAt(base,count,i)}
     variants.forEach((v,j)=>{
-      const {frame,steps,leftCount}=build(v)
+      // Measure a full independent generation, including placement and replay.
+      const start=performance.now()
+      const {frame,steps,leftCount}=build(config,v)
+      elapsed[j]+=performance.now()-start
       results[j][i]=diagnose(frame,steps,v,leftCount,false).flags
     })
     progress(i+1)
   }
-  return {base,count,results}
+  return {base,count,results,elapsed}
+}
+
+
+export function performanceStats({count,results,elapsed}:Scan,astar:boolean){
+  return (astar?strategies:shapes).map(shape=>{
+    let hits=0,total=0,ms=0
+    variants.forEach((v,i)=>{
+      if(v.structure!=='standard'||experimental(v)||v.shape!==shape) return
+      ms+=elapsed[i]
+      total+=count
+      for(const flags of results[i]) if(flags&31) hits++
+    })
+    return {shape,ms:ms/total,rate:100*hits/total,total,hits}
+  })
 }
