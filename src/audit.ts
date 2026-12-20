@@ -1,0 +1,171 @@
+import {analyze,type Analysis,type Frame} from './analysis'
+import {planConnections,rules,type Rule} from './connections'
+import {center,explore,replay,type Point,type Step} from './events'
+import {generate,place,type Settings} from './generate'
+import {bspSticks,regions} from './repair'
+import {connect,patterns,type Pattern} from './routing'
+import {structures,type Structure} from './special'
+
+export const checks=[
+  {name:'分断',bit:1,detail:'入口から上下左右に歩いて届かない床を表示します。'},
+  {name:'外周の抜け道',bit:2,detail:'外周を塞いでも左右を行き来できる経路を表示します。'},
+  {name:'ツリーのループ',bit:4,detail:'部屋を1点として扱い、閉路に含まれる通路と部屋の中心を表示します。'},
+  {name:'通路の交差・重複',bit:8,detail:'異なる通路が同じ床を通る箇所です。部屋の内部と外周専用の道は除きます。'},
+  {name:'第三の部屋を貫通',bit:16,detail:'接続元・接続先以外の部屋内を通ったマスを表示します。'},
+]
+export const filters=[{name:'すべて',bit:31},{name:'エラーのみ',bit:3},{name:'警告のみ',bit:28},...checks]
+export const methods={BSP:'BSP',Random:'ランダム',Grid:'グリッド'}
+export const columns=Object.keys(patterns) as Pattern[]
+export const rows=(Object.keys(methods) as Settings['method'][]).flatMap(method=>
+  (Object.keys(rules) as Rule[]).filter(rule=>rule!=='stick'||method==='Grid').map(rule=>({method,rule})))
+export type Variant=Required<Pick<Settings,'method'|'rule'|'pattern'|'shape'|'structure'>>
+const shapes=['L','Z'] as const
+const normal:Variant={method:'BSP',rule:'stick',pattern:'tree',shape:'L',structure:'standard'}
+export const variants:Variant[]=[
+  ...rows.flatMap(row=>columns.flatMap(pattern=>shapes.map(shape=>({...normal,...row,pattern,shape})))),
+  ...shapes.map(shape=>({...normal,shape})),
+  ...(Object.keys(structures) as Structure[]).filter(k=>k!=='standard').map(structure=>({...normal,structure})),
+]
+export const experimental=(v:Variant)=>v.structure==='standard' && v.method==='BSP' && v.rule==='stick'
+export function applicable(v:Variant){
+  if(v.structure!=='standard') return 1
+  const perimeter=v.pattern==='required'||v.pattern==='long'
+  const tree=v.pattern==='tree' && v.rule!=='adjacent' && !experimental(v)
+  return 1 | (perimeter?2:0) | (tree?4:0) | 8 | 16
+}
+export function describe(v:Variant){
+  if(v.structure!=='standard') return structures[v.structure][0]
+  const pattern=experimental(v)?'修復前':v.rule==='adjacent'&&v.pattern==='tree'?'基本':patterns[v.pattern][0]
+  return [methods[v.method],rules[v.rule][0],pattern,v.shape==='L'?'L字':'二曲がり'].join(' · ')
+}
+
+// A non-tree edge closes a fundamental cycle with its two paths to the common ancestor.
+export function cyclePoints({points,edges}:Pick<Analysis,'points'|'edges'>){
+  const graph=points.map(()=>[] as number[])
+  for(const [a,b] of edges){graph[a].push(b);graph[b].push(a)}
+  const parent=points.map(()=>-1),depth=points.map(()=>0),marked=new Set<number>()
+  for(let start=0;start<points.length;start++){
+    if(parent[start]!==-1) continue
+    const queue=[start]
+    parent[start]=start
+    for(let i=0;i<queue.length;i++){
+      const a=queue[i]
+      for(const b of graph[a]) if(parent[b]===-1){
+        parent[b]=a
+        depth[b]=depth[a]+1
+        queue.push(b)
+      }
+    }
+  }
+  for(let [a,b] of edges){
+    if(parent[a]===b||parent[b]===a) continue
+    while(a!==b){
+      if(depth[a]>=depth[b]){marked.add(a);a=parent[a]}
+      else {marked.add(b);b=parent[b]}
+    }
+    marked.add(a)
+  }
+  return [...marked].map(i=>points[i])
+}
+
+export function diagnose(frame:Frame,steps:Step[],v:Variant,leftCount:number,detail=true){
+  const {grid,rooms}=frame,w=grid[0].length,h=grid.length
+  const mask=applicable(v)
+  let flags=0
+  const marks:Record<number,Point[]>={1:[],2:[],4:[],8:[],16:[]}
+  const areas=regions(grid)
+  if(areas.count>1){
+    flags|=1
+    const p=center(rooms[0]),start=areas.labels[p.y*w+p.x]
+    if(detail) areas.labels.forEach((id,k)=>{
+      if(id && id!==start) marks[1].push({x:k%w,y:Math.floor(k/w)})
+    })
+  }
+  if(mask&2){
+    const closed=grid.map(row=>row.slice())
+    for(const row of closed) row[1]=row[w-2]=0
+    closed[1].fill(0); closed[h-2].fill(0)
+    const labels=regions(closed).labels
+    const west=new Map<number,typeof rooms[number]>()
+    rooms.forEach((r,i)=>{
+      const p=center(r),id=labels[p.y*w+p.x]
+      if(i<leftCount) west.set(id,r)
+      else if(id && west.has(id) && !(flags&2)){
+        flags|=2
+        if(detail) marks[2]=explore({grid:closed,rooms:[west.get(id)!,r],splits:[]}).path
+      }
+    })
+  }
+  if(mask&4){
+    const data=analyze(frame)
+    if(data.stats.loops){
+      flags|=4
+      if(detail) marks[4]=cyclePoints(data)
+    }
+  }
+  if(mask&24){
+    const owner=new Int32Array(w*h),used=new Uint8Array(w*h)
+    rooms.forEach(({x,y,w:width,h:height},i)=>{
+      for(let j=y;j<y+height;j++) owner.fill(i+1,j*w+x,j*w+x+width)
+    })
+    const pos=({x,y}:Point)=>y*w+x
+    for(const step of steps){
+      if(step.kind!=='path'||step.role==='perimeter') continue
+      const a=owner[pos(step.cells[0])],b=owner[pos(step.cells.at(-1)!)]
+      for(const p of step.cells){
+        const k=pos(p),r=owner[k]
+        if(r && r!==a && r!==b){
+          flags|=16
+          if(detail) marks[16].push(p)
+        }
+        if(!r && used[k]===1){
+          flags|=8
+          if(detail) marks[8].push(p)
+        }
+      }
+      for(const p of step.cells) used[pos(p)]=1
+    }
+  }
+  return {flags,marks}
+}
+
+export type Config=Pick<Settings,'width'|'height'|'min'|'max'|'seed'>
+export type Scan={base:Config;count:number;results:Uint8Array[]}
+export function seedAt(base:Config,count:number,i:number){
+  return count===1?base.seed:base.seed+'#'+(i+1)
+}
+function generator(base:Config){
+  const layouts=new Map<string,ReturnType<typeof place>>()
+  const plans=new Map<string,ReturnType<typeof planConnections>>()
+  return (v:Variant)=>{
+    const settings={...base,...v}
+    let steps:Step[],leftCount=0
+    if(v.structure!=='standard') steps=generate(settings)
+    else{
+      if(!layouts.has(v.method)) layouts.set(v.method,place(settings))
+      const layout=layouts.get(v.method)!
+      leftCount=layout.left.length
+      const split=v.pattern==='required'||v.pattern==='long'
+      const key=v.method+v.rule+split
+      if(!plans.has(key)) plans.set(key,experimental(v)?bspSticks(layout,base.seed):planConnections(layout,v.rule,split))
+      steps=connect(layout,v,plans.get(key))
+    }
+    return {frame:replay(base.width,base.height,steps),steps,leftCount}
+  }
+}
+export function reproduce(base:Config,v:Variant){
+  const {frame,steps,leftCount}=generator(base)(v)
+  return {frame,...diagnose(frame,steps,v,leftCount)}
+}
+export function scan(base:Config,count:number,progress:(n:number)=>void):Scan{
+  const results=variants.map(()=>new Uint8Array(count))
+  for(let i=0;i<count;i++){
+    const build=generator({...base,seed:seedAt(base,count,i)})
+    variants.forEach((v,j)=>{
+      const {frame,steps,leftCount}=build(v)
+      results[j][i]=diagnose(frame,steps,v,leftCount,false).flags
+    })
+    progress(i+1)
+  }
+  return {base,count,results}
+}

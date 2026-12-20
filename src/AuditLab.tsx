@@ -1,0 +1,204 @@
+import {useEffect,useMemo,useRef,useState} from 'react'
+import {Bookmark,ChevronLeft,ChevronRight,Play,Trash2,X} from 'lucide-react'
+import {RepairLab} from './RepairLab'
+import {analyze} from './analysis'
+import {draw} from './draw'
+import {rules} from './connections'
+import {patterns} from './routing'
+import type {Settings} from './generate'
+import {applicable,checks,columns,describe,experimental,filters,methods,reproduce,rows,seedAt,variants,type Config,type Scan} from './audit'
+import './audit.css'
+
+type RecordCase={base:Config;variant:number}
+type Selection=RecordCase & {list?:string[];filter:number}
+const key='dungeon-lab.audit.v1'
+function savedCases():RecordCase[]{
+  try{
+    return JSON.parse(localStorage.getItem(key)??'[]').filter(({base:b,variant:i}:RecordCase)=>
+      Number.isInteger(i)&&variants[i]&&typeof b.seed==='string'&&[b.width,b.height,b.min,b.max].every(Number.isInteger)&&
+      b.width>=48&&b.width<=112&&b.height>=32&&b.height<=72&&b.min>=3&&b.min<=8&&b.max>=8&&b.max<=16)
+  }catch{return []}
+}
+const configLabel=(b:Config)=>b.width+' × '+b.height+'　部屋 '+b.min+'〜'+b.max
+function CaseView({selection,back,save,saved,apply}:{
+  selection:Selection;back:()=>void;save:(s:RecordCase)=>void;saved:RecordCase[];apply:(s:Settings)=>void
+}){
+  const {variant,list,filter}=selection
+  const v=variants[variant]
+  const [index,choose]=useState(0)
+  const base=useMemo(()=>({...selection.base,seed:list?.[index]??selection.base.seed}),[selection,index])
+  const {frame,flags,marks}=useMemo(()=>reproduce(base,v),[base,v])
+  const [repair,compare]=useState(false)
+  const [focus,highlight]=useState(filter)
+  const active=flags&focus || flags&filter
+  const data=useMemo(()=>analyze(frame),[frame])
+  const canvas=useRef<HTMLCanvasElement>(null)
+  const isSaved=saved.some(s=>s.variant===variant && s.base.seed===base.seed && configLabel(s.base)===configLabel(base))
+  useEffect(()=>{
+    const el=canvas.current!
+    draw(el,frame,true,false,false,data,false,false)
+    const ctx=el.getContext('2d')!,tile=el.width/frame.grid[0].length
+    for(const {bit} of [...checks].reverse()){
+      if(!(active&bit)) continue
+      ctx.fillStyle=bit<4?'#ff6176':'#ffbf43'
+      for(const p of marks[bit]) ctx.fillRect(p.x*tile,p.y*tile,tile,tile)
+    }
+  },[frame,active,marks,data])
+  function change(i:number){choose(i);highlight(filter)}
+  return <>
+    <div className="audit-bar">
+      <button onClick={back}><ChevronLeft/>一覧に戻る</button>
+      <b>{describe(v)}</b><small>{configLabel(base)}</small>
+    </div>
+    <div className="audit-bar">
+      {list?<><button disabled={!index} title="前のシード" onClick={()=>change(index-1)}><ChevronLeft/></button>
+        <select aria-label="異常シード" value={index} onChange={e=>change(+e.target.value)}>
+          {list.map((seed,i)=><option key={seed} value={i}>{seed}</option>)}
+        </select>
+        <span>{index+1} / {list.length}</span>
+        <button disabled={index===list.length-1} title="次のシード" onClick={()=>change(index+1)}><ChevronRight/></button></>:<b>{base.seed}</b>}
+      <button disabled={isSaved} onClick={()=>save({base,variant})}><Bookmark/>{isSaved?'保存済み':'この例を保存'}</button>
+      {experimental(v)?<button onClick={()=>compare(true)}>修復前後を比較</button>:<button onClick={()=>apply(v.structure==='standard'?{...base,...v}:{...base,method:'BSP',structure:v.structure})}>本体で再現</button>}
+    </div>
+    <div className="audit-case">
+      <canvas ref={canvas} aria-label={'問題箇所を強調したマップ '+base.seed}/>
+      <div>
+        <h3>問題箇所</h3>
+        <div>到達 {data.connected} / {frame.rooms.length} 室　独立ループ {data.stats.loops} 個</div>
+        <small>赤はエラー、黄は警告。項目を選ぶと該当マスだけを強調します。</small>
+        <button aria-pressed={focus===31} onClick={()=>highlight(31)}>すべて表示</button>
+        {checks.filter(c=>flags&c.bit).map(c=><button key={c.bit} aria-pressed={focus===c.bit} onClick={()=>highlight(c.bit)}>
+          <b className={c.bit<4?'danger':'warn'}>{c.name}</b>
+          <small>{c.detail}</small>
+        </button>)}
+        {!flags&&<p>現在の判定では該当なし</p>}
+      </div>
+    </div>
+    {repair&&<RepairLab initial={{...base,...v}} close={()=>compare(false)}/>}
+  </>
+}
+function Heatmap({report,filter,select}:{report:Scan;filter:number;select:(s:Selection)=>void}){
+  const {base,count,results}=report
+  const hits=results.map(flags=>flags.reduce((n,f)=>n+Number(!!(filter&f)),0))
+  const total=variants.filter(v=>applicable(v)&filter).length*count
+  function open(i:number){
+    const list=Array.from(results[i],(flags,j)=>flags&filter?seedAt(base,count,j):'').filter(Boolean)
+    select({variant:i,base,list,filter})
+  }
+  function cell(i:number){
+    const v=variants[i],rate=hits[i]/count
+    const eligible=!!(applicable(v)&filter)
+    const label=describe(v)+'　'+(eligible?hits[i]+' / '+count+' 件':'対象外')
+    return <button className={'heat level'+(!eligible?'X':!rate?0:rate<=.1?1:rate<=.3?2:rate<=.6?3:4)}
+      key={i} title={label} aria-label={label} disabled={!hits[i]} onClick={()=>open(i)}>
+      {eligible?Number((rate*100).toFixed(1))+'%':'—'}
+    </button>
+  }
+  const end=rows.length*10
+  return <>
+    <div className="audit-bar">
+      <b>{hits.reduce((a,b)=>a+b,0).toLocaleString()} / {total.toLocaleString()} 件</b>
+      <small>{configLabel(base)}　{seedAt(base,count,0)}{count>1?' 〜 #'+count:''}</small>
+    </div>
+    <div className="heat-key">該当セルを選んで再現
+      {['0%','≤10%','≤30%','≤60%','>60%','対象外'].map((label,i)=>
+        <span key={label} className={'level'+(i===5?'X':i)}>{label}</span>)}
+    </div>
+    <div className="heat-scroll">
+      <table><thead><tr><th>配置・接続ルール</th>
+        {columns.map(k=><th key={k} colSpan={2}>{k==='tree'?'ツリー / 基本':patterns[k][0]}</th>)}
+      </tr><tr><th>通路形状 →</th>
+        {Array.from({length:10},(_,i)=><th key={i}>{i%2?'二曲がり':'L字'}</th>)}
+      </tr></thead>
+      <tbody>{rows.map(({method,rule},i)=>
+        <tr key={i} className={rows[i-1]?.method!==method?'new-method':''}>
+          <th><small>{methods[method]}</small>{rules[rule][0]}</th>
+          {Array.from({length:10},(_,j)=><td key={j}>{cell(i*10+j)}</td>)}
+        </tr>)}</tbody></table>
+    </div>
+    <div className="extra-heat">
+      {variants.slice(end).map((v,j)=><div key={j}>{j<2?'BSP＋棒倒し（修復前）'+(j?'二曲がり':'L字'):describe(v)}{cell(end+j)}</div>)}
+    </div>
+    <small>特殊構造は分断のみ検証します。外周の抜け道は外周必須・外周長距離のみ、ループは全域木を作るツリーのみが対象です。</small>
+  </>
+}
+
+export function AuditLab({base,close,apply}:{base:Config;close:()=>void;apply:(s:Settings)=>void}){
+  const modal=useRef<HTMLDialogElement>(null)
+  const worker=useRef<Worker|null>(null)
+  const [count,setCount]=useState(10)
+  const [report,setReport]=useState<Scan>()
+  const [done,progress]=useState<number>()
+  const [notice,message]=useState('')
+  const [filter,setFilter]=useState(31)
+  const [saved,setSaved]=useState(savedCases)
+  const [library,showSaved]=useState(false)
+  const [selection,select]=useState<Selection>()
+  function update(list:RecordCase[]){
+    try{localStorage.setItem(key,JSON.stringify(list));setSaved(list);message('')}
+    catch{message('このブラウザには保存できませんでした。')}
+  }
+  function stop(){
+    worker.current?.terminate()
+    worker.current=null
+    progress(undefined)
+  }
+  function run(){
+    stop();message('');progress(0);showSaved(false)
+    const fail=()=>{stop();message('検証に失敗しました。もう一度お試しください。')}
+    try{
+      const task=new Worker(new URL('./audit.worker.ts',import.meta.url),{type:'module'})
+      worker.current=task
+      task.onmessage=({data})=>{
+        if(worker.current!==task) return
+        if(data.report){setReport(data.report);stop()}
+        else progress(data.done)
+      }
+      task.onerror=fail
+      task.postMessage({base,count})
+    }catch{fail()}
+  }
+  useEffect(()=>{
+    const el=modal.current!
+    el.showModal()
+    run()
+    return ()=>{worker.current?.terminate();el.close()}
+  },[])
+  useEffect(()=>{modal.current!.scrollTop=0},[selection,library])
+  return <dialog className="audit" ref={modal} aria-labelledby="audit-title" onCancel={e=>{e.preventDefault();selection?select(undefined):close()}}>
+    <h2 id="audit-title">ダンジョン総合検証<button title="総合検証を閉じる" className="icon right" onClick={close}><X/></button></h2>
+    <div className="audit-body">
+      {notice&&<p role="alert">{notice}</p>}
+      {selection?<CaseView selection={selection} back={()=>select(undefined)} saved={saved} save={item=>update([item,...saved])} apply={apply}/>:<>
+        <div className="audit-bar">
+          <button aria-pressed={!library} onClick={()=>showSaved(false)}>発生率ヒートマップ</button>
+          <button aria-pressed={library} onClick={()=>showSaved(true)}>保存した例 ({saved.length})</button>
+        </div>
+        {library?<>{!saved.length&&<p>ヒートマップから異常シードを選び、「この例を保存」でこのブラウザに記録できます。</p>}
+          {saved.map(({base,variant},i)=><div className="audit-bar" key={i}>
+            <button onClick={()=>select({base,variant,filter:31})}>{base.seed}　{describe(variants[variant])}</button>
+            <small>{configLabel(base)}</small>
+            <button title="保存した例を削除" onClick={()=>update(saved.filter((_,j)=>j!==i))}><Trash2/></button>
+          </div>)}</>:<>
+          <div className="audit-bar">
+            <select aria-label="各組み合わせの試行数" value={count} disabled={done!=null} onChange={e=>{setCount(+e.target.value);message('')}}>
+              <option value="1">入力シードのみ</option>
+              {[10,100,1000].map(n=><option value={n} key={n}>各 {n} 回</option>)}
+            </select>
+            {done==null?<button onClick={run}><Play/>検証開始</button>:<button onClick={()=>{stop();message('検証を中止しました。')}}>中止</button>}
+            <select aria-label="異常の種類" value={filter} onChange={e=>setFilter(+e.target.value)}>
+              {filters.map(c=><option key={c.bit} value={c.bit}>{c.name}</option>)}
+            </select>
+            <small>{variants.length} 通り × {count} 回　{base.seed}{count>1?'#1 から連番':''}</small>
+          </div>
+          {done!=null?<div role="status"><progress max={count} value={done}/> {done*variants.length} / {count*variants.length} 件を検証中</div>:report&&report.count===count&&<Heatmap report={report} filter={filter} select={select}/>}
+          <details><summary>検証条件と発生率の読み方</summary>
+            生成設定のサイズとシードを使用。各セルはその組み合わせで該当したマップ数 ÷ 試行数です。複数の問題があっても1件と数えます。
+            「—」は対象外で、0% は今回の試行で該当なしを示します。警告は設計次第で許容できます。
+            {checks.map(c=><p key={c.bit}><b className={c.bit<4?'danger':'warn'}>{c.bit<4?'エラー':'警告'}　{c.name}</b>　{c.detail}</p>)}
+          </details>
+        </>}
+      </>}
+    </div>
+  </dialog>
+}

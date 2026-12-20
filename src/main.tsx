@@ -1,3 +1,4 @@
+import {AuditLab} from './AuditLab'
 import {RepairLab} from './RepairLab'
 import {Guide} from './Guide'
 import {lessons,type Topic} from './lessons'
@@ -18,6 +19,7 @@ const defaults: Settings = {method:'BSP',width:72,height:44,min:5,max:11,seed:'D
 const labels = {split:'空間分割',room:'部屋配置',path:'通路接続'}
 function App() {
   const [guide,openGuide]=useState<Topic|'index'|null>(null)
+  const [audit,setAudit]=useState(false)
   const [lab,openLab]=useState<Settings>()
   function inspect(){
     play(false)
@@ -141,6 +143,7 @@ function App() {
       </svg>
       <h1>Dungeon Generation <em>Lab</em></h1>
       <button className="guide-open" aria-label="アルゴリズム図鑑" onClick={()=>learn("index")}><BookOpen/><span>アルゴリズム</span>図鑑</button>
+      <button className="audit-open" aria-label="総合検証" onClick={()=>{play(false);setAudit(true)}}><ChartColumn/><span>総合</span>検証</button>
       <button onClick={()=>help.current!.showModal()}>使い方</button>
     </div></header>
     <main className="wrap">
@@ -262,6 +265,8 @@ function App() {
         </footer>
       </article>
     </main>
+    {audit && <AuditLab base={{width:draft.width,height:draft.height,min:draft.min,max:draft.max,seed:draft.seed||params.seed}}
+      close={()=>setAudit(false)} apply={s=>{setAudit(false);restore(s);showStats(true);showGraph(false);showShortest(false)}}/>}
     {lab && <RepairLab initial={lab} close={()=>openLab(undefined)}/>}
     {guide && <Guide initial={guide} close={()=>openGuide(null)} apply={tryExample}/>}
     <dialog ref={help}><h2>使い方<button className="right icon" title="閉じる" onClick={()=>help.current!.close()}><X/></button></h2>

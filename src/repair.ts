@@ -6,7 +6,7 @@ import type {Edge} from './connections'
 
 type Grid=number[][]
 // A shared boundary is both a possible wall and a room pair it can block.
-function bspSticks(layout:ReturnType<typeof place>,seed:string) {
+export function bspSticks(layout:ReturnType<typeof place>,seed:string) {
   const rooms=[...layout.zones.keys()]
   const zones=[...layout.zones.values()]
   const rand=randomInt('stick|'+seed)
