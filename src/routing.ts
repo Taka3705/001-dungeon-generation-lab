@@ -43,7 +43,7 @@ function routes({a,b}:Edge, shape:Shape) {
   return [trace(p,{x:p.x,y},{x:q.x,y},q)]
 }
 
-export function connect(layout:Layout,{pattern='tree',shape='L',rule='nearest'}:Routing) {
+export function connect(layout:Layout,{pattern='tree',shape='L',rule='nearest'}:Routing,plan?:ReturnType<typeof planConnections>) {
   const {left,right,width,height} = layout
   const steps: Step[] = [...layout.steps]
   const rooms = [...left,...right]
@@ -62,7 +62,7 @@ export function connect(layout:Layout,{pattern='tree',shape='L',rule='nearest'}:
     return options.length===1 || score(options[0])<=score(options[1]) ? options[0] : options[1]
   }
 
-  const {links,shortcuts} = planConnections(layout,rule,pattern==='required'||pattern==='long')
+  const {links,shortcuts} = plan??planConnections(layout,rule,pattern==='required'||pattern==='long')
   for (const edge of links) dig(route(edge))
   if (pattern==='tree') return steps
 

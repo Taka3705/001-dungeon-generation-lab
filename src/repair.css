@@ -1,0 +1,45 @@
+.rule .repair-open{font-size:12px;white-space:nowrap;height:33px;margin-left:auto;color:var(--gold);border-color:#705638;background:#2f281e}
+.repair-lab{padding:0;width:min(1050px,96vw);max-height:94dvh;overscroll-behavior:contain;font-size:13px}
+.repair-lab::backdrop{background:#06070cd9;backdrop-filter:blur(4px)}
+.repair-lab h2{position:sticky;top:0;padding:0 18px;background:#1b1c23;z-index:2}
+.repair-body{padding:14px 20px 22px;overflow-wrap:anywhere}
+.repair-lab button{font-size:13px;height:34px}
+.repair-line,.repair-step,.batch-head,.repair-map>div{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.repair-line{margin:7px 0}
+.repair-line input:not([type=checkbox]){flex:1;min-width:140px;padding:5px 10px;background:#111218;font:14px/1.6 Consolas,monospace}
+.repair-line label,.repair-step{margin-left:auto}
+.repair-line label{cursor:pointer;display:flex;align-items:center;gap:5px}
+.repair-line input[type=checkbox]{accent-color:var(--gold)}
+.broken{color:#ff8e95}
+.clear{color:#55ecc1}
+.repair-maps,.repair-numbers,.repair-seeds{display:grid;gap:10px}
+.repair-maps.dual{grid-template-columns:repeat(2,minmax(0,1fr))}
+.repair-map{padding:8px 12px;background:#101116;border:1px solid #383947;border-radius:10px;text-align:center}
+.repair-map>div{justify-content:center}
+.repair-map b{color:var(--gold);margin-right:8px}
+.repair-map canvas{display:block;position:static;width:100%;height:clamp(170px,31dvh,330px);padding:6px 0}
+.repair-step button{padding:0 6px;height:30px}
+.repair-body details{color:#c3c6d4}
+.repair-body summary{cursor:pointer;color:#e1e2ef}
+.batch-head{margin:12px 0 6px;border-top:1px solid var(--line);padding-top:12px}
+.batch-head h3{margin:0 auto 0 0}
+.batch-head button{color:var(--gold)}
+.batch-head svg{width:13px}
+.repair-body progress{display:block;width:100%;margin-top:10px;accent-color:var(--gold)}
+.repair-numbers,.repair-seeds{grid-template-columns:repeat(3,minmax(0,1fr));margin-top:10px}
+.repair-numbers div{background:#252631;border-radius:8px;padding:9px 15px;color:#c9ccda;font-size:12px}
+.repair-numbers b{display:block;font:600 21px/1.45 Consolas,monospace;color:#fff}
+.repair-seeds button{height:auto;min-height:35px;overflow-wrap:anywhere}
+@media(max-width:760px){
+  .repair-maps.dual{grid-template-columns:1fr}
+  .repair-body{padding:6px 10px 14px}
+  .repair-line input:not([type=checkbox]){flex-basis:100%}
+  .repair-lab h2{font-size:14px;padding:0 9px}
+  .repair-map canvas{height:clamp(133px,48vw,245px)}
+  .repair-numbers,.repair-seeds{gap:4px}
+  .repair-numbers div{padding:6px 4px;font-size:11px;text-align:center}
+  .repair-numbers b{font-size:16px}
+  .repair-seeds{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .batch-head button,.repair-seeds button{padding:0 7px;font-size:12px}
+  .rule .repair-open{margin:0}
+}

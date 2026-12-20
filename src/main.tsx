@@ -1,3 +1,4 @@
+import {RepairLab} from './RepairLab'
 import {Guide} from './Guide'
 import {lessons,type Topic} from './lessons'
 import {rules,type Rule} from './connections'
@@ -17,6 +18,11 @@ const defaults: Settings = {method:'BSP',width:72,height:44,min:5,max:11,seed:'D
 const labels = {split:'空間分割',room:'部屋配置',path:'通路接続'}
 function App() {
   const [guide,openGuide]=useState<Topic|'index'|null>(null)
+  const [lab,openLab]=useState<Settings>()
+  function inspect(){
+    play(false)
+    openLab({...draft,method:'BSP',shape,seed:draft.seed||params.seed})
+  }
   const [draft,edit] = useState(defaults)
   const [params,apply] = useState(defaults)
   const [rule,setRule] = useState<Rule>('nearest')
@@ -183,6 +189,7 @@ function App() {
         {standard && <div className="rule">
           <div className="rule-title"><label>接続ルール
             <select value={rule} aria-label="接続ルール" onChange={e=>{
+              if(e.target.value==='experiment'){inspect();return}
               const next=e.target.value as Rule
               if(next==='stick' && params.method!=='Grid') {
                 apply({...params,method:'Grid'})
@@ -194,9 +201,11 @@ function App() {
               {(Object.keys(rules) as Rule[]).map(key=><option value={key} key={key}>
                 {rules[key][0]}{key==='stick' && params.method!=='Grid'?'（グリッドに切替）':''}
               </option>)}
+              <option value="experiment">BSP＋棒倒し法（分断検証）</option>
             </select>
           </label>{question(rule)}</div>
           <small aria-live="polite">{rules[rule][1]}</small>
+          <button className="repair-open" onClick={inspect}>BSP＋棒倒し検証</button>
         </div>}
         {standard ? <div className="compare">
           <div className="modes" role="group" aria-label="接続パターン">
@@ -253,13 +262,14 @@ function App() {
         </footer>
       </article>
     </main>
+    {lab && <RepairLab initial={lab} close={()=>openLab(undefined)}/>}
     {guide && <Guide initial={guide} close={()=>openGuide(null)} apply={tryExample}/>}
     <dialog ref={help}><h2>使い方<button className="right icon" title="閉じる" onClick={()=>help.current!.close()}><X/></button></h2>
       <p>「比較」で現在の完成図を A に固定し、B の接続や構造を変えてください。統計は表示中の床を集計し、比較時は A から B の変化を示します。「生成プリセット」でサンプルを選び、隣のボタンで自分の設定を保存できます。</p>
       <p>接続グラフでは部屋を1点にまとめます。行き止まりは接続1本、分岐点は3本以上の部屋や通路マスです。同じ壁に連続する開口部は1つの出入口と数えます。最長一本道は部屋と分岐点を除いた連続通路のマス数です。床占有率は全マス中の部屋と通路の割合です。</p>
       <p>方式とサイズを選び、シード値を入力して「ダンジョンを生成」を押します。同じ設定とシード値で何度でも同じマップを生成できます。</p>
       <p>マップ上部で構造を選ぶと、現在のサイズとシードですぐに生成します。「標準」ではBSP・ランダム・グリッドを選んで生成できます。特殊構造では専用の部屋配置と通路を使います。</p>
-      <p>接続ルールはどの部屋を結ぶかを決めます。棒倒し法を選ぶとグリッド配置に切り替わります。BSPは分割区画、ランダムは各部屋から同時に広げた領域で隣接を判定します。外周必須と外周長距離では左右の領域に別々に適用します。</p>
+      <p>接続ルールはどの部屋を結ぶかを決めます。通常の棒倒し法はグリッド配置に切り替わります。「BSP＋棒倒し検証」では入力中のサイズとシードを使い、独立した画面で分断と修復を検証できます。BSPは分割区画、ランダムは各部屋から同時に広げた領域で隣接を判定します。外周必須と外周長距離では左右の領域に別々に適用します。</p>
       <p>マップ右上の通路アイコンで黄色の強調表示を切り替えられます。マップ上部の接続パターンと通路の引き方は即時に反映されます。現在の部屋と入口・出口は固定されます。外周は専用の経路を通り、L字と二曲がりは内側の部屋間に適用されます。最短歩数は入口から出口まで上下左右で測ります。</p>
       <p>再生ボタンやスライダーで生成過程を確認できます。BSP の破線は分割した区画です。完成時に最初の部屋を入口、最後の部屋を出口として表示します。</p>
       <p>到達判定は最初の部屋から上下左右に床と通路をたどり、各部屋の中心に到達できるかを調べます。</p>
