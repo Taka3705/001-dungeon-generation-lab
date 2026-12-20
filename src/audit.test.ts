@@ -7,8 +7,8 @@ import {analyze} from './analysis'
 
 const base={width:72,height:44,min:5,max:11,seed:'Check#1'}
 it('matches all single seed flags, marked cells and generator output',()=>{
-  expect(variants).toHaveLength(167)
-  expect(new Set(variants.map(v=>JSON.stringify(v))).size).toBe(167)
+  expect(variants).toHaveLength(248)
+  expect(new Set(variants.map(v=>JSON.stringify(v))).size).toBe(248)
   const report=scan(base,1,()=>{})
   expect(seedAt(base,1,0)).toBe(base.seed)
   variants.forEach((v,i)=>{

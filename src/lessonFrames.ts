@@ -1,3 +1,4 @@
+import {pathfinder} from './astar'
 import {center,replay,type Point,type Rect,type Step} from './events'
 import {generate,place,splitThreshold,type Settings} from './generate'
 import {planConnections,sticks,type Edge} from './connections'
@@ -122,6 +123,21 @@ export function animate(topic:Topic):Scene[] {
         '左上 ('+r.x+', '+r.y+')、幅'+r.w+'、高さ'+r.h+'。余白があるので採用します。'})
     })
     return [...frames,complete('左右の試行を終え、採用した部屋を通路でつなぎます。')]
+  }
+  if(topic==='AStar'){
+    const layout=place(s)
+    const {links}=planConnections(layout,'depth',false)
+    const paths=steps.filter(isPath)
+    const i=Math.max(0,paths.findIndex((p,j)=>p.cells.length>links[j].d+1))
+    const {a,b}=links[i]
+    const prior=replay(width,height,steps.slice(0,steps.findIndex(isPath)+i))
+    const expanded:Point[]=[]
+    const path=pathfinder(prior.grid,[...layout.left,...layout.right])(a,b,p=>expanded.push(p))
+    const start={rooms,dots:[center(a),center(b)],lines:paths.slice(0,i).map(p=>line(p.cells,'#8c93ac'))}
+    return [{...start,op:'init',text:'赤い2点を結びます。灰色は先に掘った通路です。'},
+      ...[.2,.5,1].map(r=>({...start,op:'search',water:expanded.slice(0,Math.ceil(expanded.length*r)),text:'水色は探索したマスです。上下左右の候補に地形ごとのコストを加え、安い経路を記録します。'})),
+      {...start,op:'route',lines:[...start.lines,line(path)],text:'金色が選んだ経路です。中心間の縦横距離は'+links[i].d+'、通路は'+(path.length-1)+'歩です。'},
+      complete('通路を掘るたびに次の探索で避ける場所が変わります。')]
   }
   if(topic==='L'||topic==='Z'){
     const turns=(p:Point[])=>p.filter((v,i)=>i>0 && i<p.length-1 &&

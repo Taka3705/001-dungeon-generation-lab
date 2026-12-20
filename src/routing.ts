@@ -1,3 +1,4 @@
+import {pathfinder} from './astar'
 import {center, type Point, type Rect, type Step} from './events'
 import {planConnections, type Edge, type Layout, type Rule} from './connections'
 
@@ -9,7 +10,9 @@ export const patterns = {
   long: ['外周長距離', '左右を外周の長い一本道だけでつなぎます。'],
 } as const
 export type Pattern = keyof typeof patterns
-export type Shape = 'L' | 'Z'
+export const shapes=['L','Z','AStar'] as const
+export type Shape=typeof shapes[number]
+export const shapeNames={L:'L字',Z:'二曲がり',AStar:'A*'}
 export type Routing = {pattern?: Pattern; shape?: Shape; rule?: Rule}
 
 
@@ -27,7 +30,7 @@ export function trace(start:Point, ...via:Point[]) {
   return cells
 }
 
-function routes({a,b}:Edge, shape:Shape) {
+function routes({a,b}:Edge, shape:'L'|'Z') {
   const p=center(a), q=center(b)
   if (shape==='L') return [trace(p,q),trace(p,{x:p.x,y:q.y},q)]
   // Put both turns in the gap between facing walls. Offset aligned doors.
@@ -55,7 +58,10 @@ export function connect(layout:Layout,{pattern='tree',shape='L',rule='nearest'}:
     for (const {x,y} of cells) floor[y][x] ||= 2
     steps.push({kind:'path',cells,role})
   }
+  const divided=pattern==='required'||pattern==='long'
+  const search=shape==='AStar'?pathfinder(floor,rooms,divided?new Set(left):undefined):undefined
   function route(edge: Edge, style:Shape = shape) {
+    if(style==='AStar') return search!(edge.a,edge.b)
     const options = routes(edge,style)
     // Prefer the L orientation that crosses fewer unrelated rooms.
     const score = (cells:Point[])=>cells.filter(({x,y})=>floor[y][x]===1).length
@@ -69,23 +75,28 @@ export function connect(layout:Layout,{pattern='tree',shape='L',rule='nearest'}:
   const top = (rooms:Rect[])=>center(rooms.reduce((a,b)=>a.y<=b.y?a:b))
   const a=top(left), b=top(right)
   if (pattern==='loop') {
-    // Require new floor in both renderings so changing shape keeps the same pairs.
-    const other = shape==='L' ? 'Z' : 'L'
-    const alternate = floor.map(row=>row.map(n=>n===1))
-    function mark(cells:Point[]) {
-      for (const {x,y} of cells) alternate[y][x]=true
+    // Keep shortcut selection independent of style, including the legacy L/Z seeds.
+    const candidates=(style:'L'|'Z')=>{
+      const occupied=floor.map(row=>row.map(tile=>tile===1))
+      function mark(cells:Point[]){
+        for(const {x,y} of cells) occupied[y][x]=true
+      }
+      for(const edge of links) mark(route(edge,style))
+      return (edge:Edge)=>{
+        const cells=route(edge,style)
+        if(cells.filter(({x,y})=>!occupied[y][x]).length<3) return
+        return ()=>mark(cells)
+      }
     }
-    for (const edge of links) mark(route(edge,other))
-    const limit = Math.ceil(rooms.length/6)
-    let remaining = limit
-    for (const edge of shortcuts) {
-      const cells = route(edge)
-      if (cells.filter(({x,y})=>!floor[y][x]).length<3) continue
-      const second = route(edge,other)
-      if (second.filter(({x,y})=>!alternate[y][x]).length<3) continue
-      mark(second)
-      dig(cells,'shortcut')
-      if (--remaining===0) break
+    const l=candidates('L'),z=candidates('Z')
+    const limit=Math.ceil(rooms.length/6)
+    let remaining=limit
+    for(const edge of shortcuts){
+      const acceptL=l(edge),acceptZ=z(edge)
+      if(!acceptL||!acceptZ) continue
+      acceptL();acceptZ()
+      dig(route(edge),'shortcut')
+      if(--remaining===0) break
     }
     // A compact layout may have no usable shortcut between nearby rooms.
     if (remaining===limit) {

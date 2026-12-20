@@ -55,7 +55,7 @@ for(const method of ['BSP','Random','Grid'] as const) {
         if(rule!=='adjacent') expect(links.length).toBe(rooms.length-1)
         expect(generate(settings)).toEqual(generate(settings))
         for(const pattern of Object.keys(patterns) as Pattern[]) {
-          for(const shape of ['L','Z'] as const) {
+          for(const shape of ['L','Z','AStar'] as const) {
             const steps=connect(layout,{rule,pattern,shape})
             const frame=replay(width,height,steps)
             expect(frame.rooms).toEqual(rooms)

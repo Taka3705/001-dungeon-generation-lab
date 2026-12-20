@@ -39,7 +39,7 @@ it('finds a continuous shortest path for all layout and route combinations',()=>
   const cases:Settings[]=(Object.keys(structures) as Structure[]).map(structure=>({...base,structure}))
   for(const method of ['BSP','Random','Grid'] as const)
     for(const pattern of Object.keys(patterns) as Pattern[])
-      for(const shape of ['L','Z'] as const) cases.push({...base,method,pattern,shape})
+      for(const shape of ['L','Z','AStar'] as const) cases.push({...base,method,pattern,shape})
   for(const settings of cases) {
     const frame=floor(settings)
     const {rooms,grid}=frame

@@ -34,6 +34,7 @@ export const lessons={
   required:entry('pattern',patterns.required[0],patterns.required[1],'内側を左右に分け、外周の2方向から回れるようにしています。',{pattern:'required'}),
   long:entry('pattern',patterns.long[0],patterns.long[1],'外周必須の短い側を閉じています。入口と出口が近く見えても大回りが必要です。',{pattern:'long'}),
   L:entry('shape','L字','部屋の中心を横と縦で結びます。横を先にするか、縦を先にするかを比べます。','部屋の床を通るマス数が少ない候補を優先します。中心が一直線なら曲がりません。',{method:'BSP'}),
+  AStar:entry('shape','A*（エースター）','各マスを「ここまでのコスト＋目的地までの推定距離」で比べます。近くても他の部屋や通路を通る候補は後回しになります。','1歩は通常1、第三の部屋は101、既存通路は41、その隣の壁は13。迂回できない場合は交差も許し、接続を優先します。',{method:'BSP',rule:'depth',shape:'AStar',seed:'Lab-8'}),
   Z:entry('shape','二曲がり','部屋の間のすき間を使って、横・縦・横、または縦・横・縦の順に進みます。','出入口が一直線に並ぶ場合は少しずらし、曲がりを作ります。',{method:'BSP',shape:'Z'}),
   mesh:entry('structure',structures.mesh[0],structures.mesh[1],'中央の交差点は部屋に入らず進行方向を変えられる場所です。',{structure:'mesh'}),
   outer:entry('structure',structures.outer[0],structures.outer[1],'中央を空けたまま入口の対岸に出口を置きます。外周一周型は内側にも部屋がある点が違います。',{structure:'outer'}),

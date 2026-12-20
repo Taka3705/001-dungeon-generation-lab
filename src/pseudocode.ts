@@ -72,6 +72,7 @@ export const programs:Record<Topic,Record<string,string>> = {
   ring:{...ring,dig:'左右を含め全部屋をつなぐ()'},required:ring,
   long:{init:ring.init,dig:ring.dig,perimeter:'長い外周路だけで左右を結ぶ()'},
   L:{init:'始点と終点 ← 部屋の中心ペア',turn:'最初の軸で進んで直角に曲がる()',arrive:'もう一方の軸で終点まで掘る()',done:'残りのペアもL字で結ぶ()'},
+  AStar:{init:'候補 ← 始点、累積コスト ← 0',search:'累積値 ＋ 残りの縦横距離が最小の点を展開()',route:'終点から親をたどって通路を掘る()',done:'ほかの部屋ペアも順番に探索()'},
   Z:{init:'2部屋の間に曲がる位置を決める()',turn:'すき間まで進み、直角に曲がる()',again:'終点の軸まで進み、再び曲がる()',arrive:'終点まで掘る()',done:'残りのペアも二曲がりで結ぶ()'},
   mesh:{init:'上下に各3室、左右に各2室を置く()',dig:'上下のペアを縦に結ぶ()',across:'左右のペアを横に結ぶ()'},
   outer:{init:'部屋列 ← 外縁を時計回りに配置()',dig:'接続(部屋[i], 部屋[i + 1])',close:'接続(最後の部屋, 最初の部屋)'},

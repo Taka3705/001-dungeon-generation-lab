@@ -34,7 +34,7 @@ it('replays failed seeds with the same floor and keeps every existing tile',()=>
   }
 })
 it('checks both route shapes at size extremes',()=>{
-  for(const shape of ['L','Z'] as const) for(const settings of [{width:48,height:32,min:8,max:16},{width:112,height:72,min:3,max:8}]){
+  for(const shape of ['L','Z','AStar'] as const) for(const settings of [{width:48,height:32,min:8,max:16},{width:112,height:72,min:3,max:8}]){
     const r=batch({...base,...settings,shape},20,()=>{})
     expect(r.remaining).toBe(0)
   }

@@ -3,7 +3,7 @@ import {planConnections,rules,type Rule} from './connections'
 import {center,explore,replay,type Point,type Step} from './events'
 import {generate,place,type Settings} from './generate'
 import {bspSticks,regions} from './repair'
-import {connect,patterns,type Pattern} from './routing'
+import {connect,shapes,shapeNames,patterns,type Pattern} from './routing'
 import {structures,type Structure} from './special'
 
 export const checks=[
@@ -19,7 +19,6 @@ export const columns=Object.keys(patterns) as Pattern[]
 export const rows=(Object.keys(methods) as Settings['method'][]).flatMap(method=>
   (Object.keys(rules) as Rule[]).filter(rule=>rule!=='stick'||method==='Grid').map(rule=>({method,rule})))
 export type Variant=Required<Pick<Settings,'method'|'rule'|'pattern'|'shape'|'structure'>>
-const shapes=['L','Z'] as const
 const normal:Variant={method:'BSP',rule:'stick',pattern:'tree',shape:'L',structure:'standard'}
 export const variants:Variant[]=[
   ...rows.flatMap(row=>columns.flatMap(pattern=>shapes.map(shape=>({...normal,...row,pattern,shape})))),
@@ -36,7 +35,7 @@ export function applicable(v:Variant){
 export function describe(v:Variant){
   if(v.structure!=='standard') return structures[v.structure][0]
   const pattern=experimental(v)?'修復前':v.rule==='adjacent'&&v.pattern==='tree'?'基本':patterns[v.pattern][0]
-  return [methods[v.method],rules[v.rule][0],pattern,v.shape==='L'?'L字':'二曲がり'].join(' · ')
+  return [methods[v.method],rules[v.rule][0],pattern,shapeNames[v.shape]].join(' · ')
 }
 
 // A non-tree edge closes a fundamental cycle with its two paths to the common ancestor.
@@ -131,6 +130,23 @@ export function diagnose(frame:Frame,steps:Step[],v:Variant,leftCount:number,det
 
 export type Config=Pick<Settings,'width'|'height'|'min'|'max'|'seed'>
 export type Scan={base:Config;count:number;results:Uint8Array[]}
+// v1 stored numeric indices before A* was added.
+export const legacyIndices=variants.flatMap((v,i)=>v.shape==='AStar'?[]:[i])
+
+export function compareShapes({count,results}:Scan){
+  return checks.filter(c=>c.bit>=4).map(({name,bit})=>{
+    const stats=shapes.map(shape=>{
+      let hits=0,total=0
+      variants.forEach((v,i)=>{
+        if(v.shape!==shape || experimental(v) || !(applicable(v)&bit)) return
+        total+=count
+        for(const flags of results[i]) if(flags&bit) hits++
+      })
+      return {hits,total,rate:100*hits/total}
+    })
+    return {name,bit,stats}
+  })
+}
 export function seedAt(base:Config,count:number,i:number){
   return count===1?base.seed:base.seed+'#'+(i+1)
 }

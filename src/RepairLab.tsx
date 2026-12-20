@@ -1,3 +1,4 @@
+import {shapeNames} from './routing'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {ChevronLeft,ChevronRight,Play,X} from 'lucide-react'
 import {experiment,regions,type Report} from './repair'
@@ -50,7 +51,7 @@ function Inspect({settings,auto,setAuto}:{settings:Settings;auto:boolean;setAuto
   return <>
     <div className="repair-line">
       <b className={result.before.count>1?'broken':'clear'}>{result.before.count>1?'分断あり':'分断なし'}</b>
-      <span>{settings.width} × {settings.height}　部屋 {settings.min}〜{settings.max}　{settings.shape==='Z'?'二曲がり':'L字'}</span>
+      <span>{settings.width} × {settings.height}　部屋 {settings.min}〜{settings.max}　{shapeNames[settings.shape??'L']}</span>
       <label><input type="checkbox" checked={auto} onChange={e=>{setAuto(e.target.checked);seek(total)}}/>自動修復</label>
     </div>
     <div className={'repair-maps'+(auto?' dual':'')}>
@@ -135,7 +136,7 @@ export function RepairLab({initial,close}:{initial:Settings;close:()=>void}){
         {[1000,10000].map(n=><button disabled={!!progress} key={n} onClick={()=>run(n)}><Play/>{number(n)} 回</button>)}
         {progress && <button onClick={()=>{stop();message('検証を中止しました。')}}>中止</button>}
       </div>
-      <small>開始時の生成設定で固定　{initial.width} × {initial.height} · 部屋 {initial.min}〜{initial.max} · {initial.shape==='Z'?'二曲がり':'L字'} · {initial.seed}#1 から連番。単体表示の設定にかかわらず修復前後を測定します。</small>
+      <small>開始時の生成設定で固定　{initial.width} × {initial.height} · 部屋 {initial.min}〜{initial.max} · {shapeNames[initial.shape??'L']} · {initial.seed}#1 から連番。単体表示の設定にかかわらず修復前後を測定します。</small>
       <div role="status">{notice}{progress && <>
         <progress value={progress.done} max={progress.total}/>
         {number(progress.done)} / {number(progress.total)} 回　分断 {progress.failures} 件

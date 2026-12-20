@@ -8,7 +8,7 @@ import {createRoot} from 'react-dom/client'
 import {Columns2, Footprints, ChartColumn, LayoutGrid, Route, BookOpen, X, SlidersHorizontal, RotateCcw, Dice5, Sparkles, Network, ScatterChart, Grid2X2, Download, Maximize, Minimize, Play, Pause, SkipBack, SkipForward, StepBack, StepForward, CircleCheck, Map as MapIcon} from 'lucide-react'
 import {generate, type Settings} from './generate'
 import {structures, type Structure} from './special'
-import {patterns, type Pattern, type Shape} from './routing'
+import {shapes,shapeNames,patterns, type Pattern, type Shape} from './routing'
 import {replay} from './events'
 import {analyze} from './analysis'
 import {MapView,Stats,Presets,type Sample} from './observe'
@@ -218,15 +218,15 @@ function App() {
             {question(rule==='adjacent' && pattern==='tree'?'adjacent':pattern)}
           </div>
           <div className="shapes" role="group" aria-label="通路の引き方">
-            {(['L','Z'] as const).map(key=>
+            {shapes.map(key=>
               <button key={key} aria-pressed={key===shape} onClick={()=>{setShape(key);go(null)}}>
                 <svg viewBox="0 0 20 20" aria-hidden="true">
-                  <path stroke="currentColor" strokeWidth="2" fill="none" d={key==='L'?'M3 3V16H17':'M1 4H10V16H19'}/>
-                </svg>{key==='L'?'L字':'二曲がり'}
+                  <path stroke="currentColor" strokeWidth="2" fill="none" d={key==='L'?'M3 3V16H17':key==='Z'?'M1 4H10V16H19':'M1 15H6V5H14V15H19'}/>
+                </svg>{shapeNames[key]}
               </button>)}
             {question(shape)}
           </div>
-          <small aria-live="polite">{patterns[pattern][1]}</small>
+          <small aria-live="polite">{patterns[pattern][1]}{shape==='AStar'?' A* は他の部屋と既存の通路を避けて探索します。':''}</small>
         </div> : <div className="compare special"><small aria-live="polite">{structures[structure][1]}</small></div>}
         <div className="tools">
           <button aria-pressed={shortest} onClick={()=>{showShortest(!shortest);showGraph(false);if(!shortest)go(null)}}><Footprints/>最短経路</button>{question("shortest")}
@@ -275,7 +275,7 @@ function App() {
       <p>方式とサイズを選び、シード値を入力して「ダンジョンを生成」を押します。同じ設定とシード値で何度でも同じマップを生成できます。</p>
       <p>マップ上部で構造を選ぶと、現在のサイズとシードですぐに生成します。「標準」ではBSP・ランダム・グリッドを選んで生成できます。特殊構造では専用の部屋配置と通路を使います。</p>
       <p>接続ルールはどの部屋を結ぶかを決めます。通常の棒倒し法はグリッド配置に切り替わります。「BSP＋棒倒し検証」では入力中のサイズとシードを使い、独立した画面で分断と修復を検証できます。BSPは分割区画、ランダムは各部屋から同時に広げた領域で隣接を判定します。外周必須と外周長距離では左右の領域に別々に適用します。</p>
-      <p>マップ右上の通路アイコンで黄色の強調表示を切り替えられます。マップ上部の接続パターンと通路の引き方は即時に反映されます。現在の部屋と入口・出口は固定されます。外周は専用の経路を通り、L字と二曲がりは内側の部屋間に適用されます。最短歩数は入口から出口まで上下左右で測ります。</p>
+      <p>マップ右上の通路アイコンで黄色の強調表示を切り替えられます。マップ上部の接続パターンと通路の引き方は即時に反映されます。現在の部屋と入口・出口は固定されます。外周は専用の経路を通り、L字・二曲がり・A*は内側の部屋間に適用されます。最短歩数は入口から出口まで上下左右で測ります。</p>
       <p>再生ボタンやスライダーで生成過程を確認できます。BSP の破線は分割した区画です。完成時に最初の部屋を入口、最後の部屋を出口として表示します。</p>
       <p>到達判定は最初の部屋から上下左右に床と通路をたどり、各部屋の中心に到達できるかを調べます。</p>
     </dialog>

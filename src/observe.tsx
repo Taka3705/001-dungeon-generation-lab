@@ -4,7 +4,7 @@ import {useEffect,useRef,useState,type RefObject} from 'react'
 import {BookmarkPlus,Trash2} from 'lucide-react'
 import {type Settings} from './generate'
 import {structures} from './special'
-import {patterns} from './routing'
+import {patterns,shapeNames} from './routing'
 import {draw} from './draw'
 import type {Analysis,Frame} from './analysis'
 
@@ -22,7 +22,7 @@ export function MapView({sample,tag,view,done,canvas,step}:{
     draw(ref.current!,frame,done,lines,highlight,data,shortest,graph)
   },[ref,frame,done,lines,highlight,data,shortest,graph])
   const name=s.structure && s.structure!=='standard' ? structures[s.structure][0] :
-    [s.method,rules[s.rule??'nearest'][0],s.rule==='adjacent' && s.pattern==='tree'?'基本':patterns[s.pattern??'tree'][0],s.shape==='Z'?'二曲がり':'L字'].join(' · ')
+    [s.method,rules[s.rule??'nearest'][0],s.rule==='adjacent' && s.pattern==='tree'?'基本':patterns[s.pattern??'tree'][0],shapeNames[s.shape??'L']].join(' · ')
   return <div className="mapView">
     {tag && <div className="caption"><b>{tag}</b><div>{name}
       <small>{s.width} × {s.height}　部屋 {s.min}〜{s.max}　シード {s.seed}</small>
@@ -72,6 +72,7 @@ function load():Preset[] {
       && ['BSP','Random','Grid'].includes(s.method)
       && (!s.structure||Object.hasOwn(structures,s.structure))
       && (s.rule===undefined || (Object.hasOwn(rules,s.rule) && (s.rule!=='stick'||s.method==='Grid')))
+      && (!s.shape||Object.hasOwn(shapeNames,s.shape))
       && (!s.pattern||Object.hasOwn(patterns,s.pattern))
       && [s.width,s.height,s.min,s.max].every(Number.isInteger)
       && s.width>=48 && s.width<=112 && s.height>=32 && s.height<=72

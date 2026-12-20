@@ -4,17 +4,20 @@ import {RepairLab} from './RepairLab'
 import {analyze} from './analysis'
 import {draw} from './draw'
 import {rules} from './connections'
-import {patterns} from './routing'
+import {patterns,shapes,shapeNames} from './routing'
 import type {Settings} from './generate'
-import {applicable,checks,columns,describe,experimental,filters,methods,reproduce,rows,seedAt,variants,type Config,type Scan} from './audit'
+import {compareShapes,legacyIndices,applicable,checks,columns,describe,experimental,filters,methods,reproduce,rows,seedAt,variants,type Config,type Scan} from './audit'
 import './audit.css'
 
 type RecordCase={base:Config;variant:number}
 type Selection=RecordCase & {list?:string[];filter:number}
-const key='dungeon-lab.audit.v1'
+const key='dungeon-lab.audit.v2'
 function savedCases():RecordCase[]{
   try{
-    return JSON.parse(localStorage.getItem(key)??'[]').filter(({base:b,variant:i}:RecordCase)=>
+    const raw=localStorage.getItem(key)
+    const list:RecordCase[]=raw!==null?JSON.parse(raw):
+      JSON.parse(localStorage.getItem('dungeon-lab.audit.v1')??'[]').map((s:RecordCase)=>({...s,variant:legacyIndices[s.variant]}))
+    return list.filter(({base:b,variant:i}:RecordCase)=>
       Number.isInteger(i)&&variants[i]&&typeof b.seed==='string'&&[b.width,b.height,b.min,b.max].every(Number.isInteger)&&
       b.width>=48&&b.width<=112&&b.height>=32&&b.height<=72&&b.min>=3&&b.min<=8&&b.max>=8&&b.max<=16)
   }catch{return []}
@@ -23,14 +26,15 @@ const configLabel=(b:Config)=>b.width+' × '+b.height+'　部屋 '+b.min+'〜'+b
 function CaseView({selection,back,save,saved,apply}:{
   selection:Selection;back:()=>void;save:(s:RecordCase)=>void;saved:RecordCase[];apply:(s:Settings)=>void
 }){
-  const {variant,list,filter}=selection
+  const {list,filter}=selection
+  const [variant,switchTo]=useState(selection.variant)
   const v=variants[variant]
   const [index,choose]=useState(0)
   const base=useMemo(()=>({...selection.base,seed:list?.[index]??selection.base.seed}),[selection,index])
   const {frame,flags,marks}=useMemo(()=>reproduce(base,v),[base,v])
   const [repair,compare]=useState(false)
   const [focus,highlight]=useState(filter)
-  const active=flags&focus || flags&filter
+  const active=flags&focus || flags
   const data=useMemo(()=>analyze(frame),[frame])
   const canvas=useRef<HTMLCanvasElement>(null)
   const isSaved=saved.some(s=>s.variant===variant && s.base.seed===base.seed && configLabel(s.base)===configLabel(base))
@@ -60,6 +64,13 @@ function CaseView({selection,back,save,saved,apply}:{
       <button disabled={isSaved} onClick={()=>save({base,variant})}><Bookmark/>{isSaved?'保存済み':'この例を保存'}</button>
       {experimental(v)?<button onClick={()=>compare(true)}>修復前後を比較</button>:<button onClick={()=>apply(v.structure==='standard'?{...base,...v}:{...base,method:'BSP',structure:v.structure})}>本体で再現</button>}
     </div>
+    {v.structure==='standard'&&<div className="audit-bar">同じシードで比較
+      {shapes.map(shape=><button key={shape} aria-pressed={shape===v.shape} onClick={()=>{
+        switchTo(variants.findIndex(t=>t.structure===v.structure&&t.rule===v.rule&&t.method===v.method&&t.pattern===v.pattern&&t.shape===shape))
+        highlight(31)
+      }}>{shapeNames[shape]}</button>)}
+      {list&&<small>シード一覧は選択元の {shapeNames[variants[selection.variant].shape]} の検出結果です。</small>}
+    </div>}
     <div className="audit-case">
       <canvas ref={canvas} aria-label={'問題箇所を強調したマップ '+base.seed}/>
       <div>
@@ -94,30 +105,44 @@ function Heatmap({report,filter,select}:{report:Scan;filter:number;select:(s:Sel
       {eligible?Number((rate*100).toFixed(1))+'%':'—'}
     </button>
   }
-  const end=rows.length*10
+  const stride=columns.length*shapes.length
+  const end=rows.length*stride
+  const fmt=new Intl.NumberFormat('ja-JP',{minimumFractionDigits:2,maximumFractionDigits:2})
+  const delta=(n:number)=>(n>0?'+':'')+fmt.format(n)+' pt'
   return <>
     <div className="audit-bar">
       <b>{hits.reduce((a,b)=>a+b,0).toLocaleString()} / {total.toLocaleString()} 件</b>
       <small>{configLabel(base)}　{seedAt(base,count,0)}{count>1?' 〜 #'+count:''}</small>
     </div>
+    <div className="shape-summary">
+      <div><b>通路別の発生率</b><small>標準のみ・絞り込み前</small></div>
+      {shapes.map(shape=><b key={shape}>{shapeNames[shape]}</b>)}
+      <b>A* − L字</b><b>A* − 二曲がり</b>
+      {compareShapes(report).map(({name,bit,stats})=><div key={bit} className="summary-row">
+        <div>{name}<small>各 {stats[0].total.toLocaleString()} 件</small></div>
+        {stats.map(({hits,rate},i)=><div key={i}>{fmt.format(rate)}%<small>{hits.toLocaleString()} 件</small></div>)}
+        {stats.slice(0,2).map(({rate},i)=><b key={i} className={stats[2].rate<rate?'lower':stats[2].rate>rate?'danger':''}><span>{i?'対 二曲がり':'対 L字'} </span>{delta(stats[2].rate-rate)}</b>)}
+      </div>)}
+    </div>
+    <small>差は発生率のポイント差です。マイナスは A* で減少。交差には重複を含みます。</small>
     <div className="heat-key">該当セルを選んで再現
       {['0%','≤10%','≤30%','≤60%','>60%','対象外'].map((label,i)=>
         <span key={label} className={'level'+(i===5?'X':i)}>{label}</span>)}
     </div>
     <div className="heat-scroll">
       <table><thead><tr><th>配置・接続ルール</th>
-        {columns.map(k=><th key={k} colSpan={2}>{k==='tree'?'ツリー / 基本':patterns[k][0]}</th>)}
+        {columns.map(k=><th key={k} colSpan={shapes.length}>{k==='tree'?'ツリー / 基本':patterns[k][0]}</th>)}
       </tr><tr><th>通路形状 →</th>
-        {Array.from({length:10},(_,i)=><th key={i}>{i%2?'二曲がり':'L字'}</th>)}
+        {Array.from({length:stride},(_,i)=><th key={i}>{shapeNames[shapes[i%shapes.length]]}</th>)}
       </tr></thead>
       <tbody>{rows.map(({method,rule},i)=>
         <tr key={i} className={rows[i-1]?.method!==method?'new-method':''}>
           <th><small>{methods[method]}</small>{rules[rule][0]}</th>
-          {Array.from({length:10},(_,j)=><td key={j}>{cell(i*10+j)}</td>)}
+          {Array.from({length:stride},(_,j)=><td key={j}>{cell(i*stride+j)}</td>)}
         </tr>)}</tbody></table>
     </div>
     <div className="extra-heat">
-      {variants.slice(end).map((v,j)=><div key={j}>{j<2?'BSP＋棒倒し（修復前）'+(j?'二曲がり':'L字'):describe(v)}{cell(end+j)}</div>)}
+      {variants.slice(end).map((v,j)=><div key={j}>{experimental(v)?'BSP＋棒倒し（修復前）'+shapeNames[v.shape]:describe(v)}{cell(end+j)}</div>)}
     </div>
     <small>特殊構造は分断のみ検証します。外周の抜け道は外周必須・外周長距離のみ、ループは全域木を作るツリーのみが対象です。</small>
   </>
