@@ -3,7 +3,7 @@ export type Rect = Point & { w: number; h: number }
 export type Step =
   | { kind: 'split'; from: Point; to: Point }
   | { kind: 'room'; room: Rect }
-  | { kind: 'path'; cells: Point[]; role?: 'inner'|'shortcut'|'perimeter'|'maze'|'mesh' }
+  | { kind: 'path'; cells: Point[]; route?: {pair:number; relaxed:boolean; retries:number}; role?: 'inner'|'shortcut'|'perimeter'|'maze'|'mesh' }
 
 export const center = (r: Rect) => ({ x: r.x + (r.w >> 1), y: r.y + (r.h >> 1) })
 

@@ -40,7 +40,7 @@ export function pathfinder(grid:number[][],rooms:Rect[],west?:Set<Rect>){
     return best
   }
   const offsets=[1,-1,width,-width]
-  return (a:Rect,b:Rect,visit?:(p:Point)=>void)=>{
+  return (a:Rect,b:Rect,visit?:(p:Point)=>void,strict=false)=>{
     const start=center(a),goal=center(b),source=start.y*width+start.x,target=goal.y*width+goal.x
     const u=id.get(a),v=id.get(b)
     // Keep one column of rock between halves for mandatory perimeter routes.
@@ -71,7 +71,9 @@ export function pathfinder(grid:number[][],rooms:Rect[],west?:Set<Rect>){
       for(const d of offsets){
         const k=p+d,x=k%width,y=Math.floor(k/width)
         if(x<minX||x>maxX||y<3||y>height-4||slot[k]===-1||g[k]<=g[p]+1) continue
-        const score=g[p]+cost(k,x,y)
+        const weight=cost(k,x,y)
+        if(strict && weight>1) continue
+        const score=g[p]+weight
         if(score>=g[k]) continue
         parent[k]=p
         g[k]=score
@@ -79,6 +81,7 @@ export function pathfinder(grid:number[][],rooms:Rect[],west?:Set<Rect>){
         offer(k)
       }
     }
+    if(strict) return []
     throw Error('A* の探索範囲内に接続先がありません')
   }
 }

@@ -1,3 +1,4 @@
+import {constrained,modes,type Job} from './reroute'
 import {pathfinder} from './astar'
 import {center, type Point, type Rect, type Step} from './events'
 import {planConnections, type Edge, type Layout, type Rule} from './connections'
@@ -11,8 +12,10 @@ export const patterns = {
 } as const
 export type Pattern = keyof typeof patterns
 export const shapes=['L','Z','AStar'] as const
-export type Shape=typeof shapes[number]
-export const shapeNames={L:'L字',Z:'二曲がり',AStar:'A*'}
+export const strategies=['AStar',...modes] as const
+export const allShapes=[...shapes,...modes] as const
+export type Shape=typeof allShapes[number]
+export const shapeNames={L:'L字',Z:'二曲がり',AStar:'A*',Strict:'厳格版',Order:'順番最適化',Partial:'部分再探索'}
 export type Routing = {pattern?: Pattern; shape?: Shape; rule?: Rule}
 
 
@@ -60,7 +63,7 @@ export function connect(layout:Layout,{pattern='tree',shape='L',rule='nearest'}:
   }
   const divided=pattern==='required'||pattern==='long'
   const search=shape==='AStar'?pathfinder(floor,rooms,divided?new Set(left):undefined):undefined
-  function route(edge: Edge, style:Shape = shape) {
+  function route(edge: Edge, style:typeof shapes[number]) {
     if(style==='AStar') return search!(edge.a,edge.b)
     const options = routes(edge,style)
     // Prefer the L orientation that crosses fewer unrelated rooms.
@@ -69,7 +72,13 @@ export function connect(layout:Layout,{pattern='tree',shape='L',rule='nearest'}:
   }
 
   const {links,shortcuts} = plan??planConnections(layout,rule,pattern==='required'||pattern==='long')
-  for (const edge of links) dig(route(edge))
+  const jobs:Job[]=links.map(edge=>({edge,role:'inner'}))
+  function run(){
+    if(shape==='L'||shape==='Z'||shape==='AStar'){
+      for(const {edge,role} of jobs) dig(route(edge,shape),role)
+    }else steps.push(...constrained(floor,rooms,divided?new Set(left):undefined,jobs,shape))
+  }
+  if(pattern!=='loop') run()
   if (pattern==='tree') return steps
 
   const top = (rooms:Rect[])=>center(rooms.reduce((a,b)=>a.y<=b.y?a:b))
@@ -95,9 +104,10 @@ export function connect(layout:Layout,{pattern='tree',shape='L',rule='nearest'}:
       const acceptL=l(edge),acceptZ=z(edge)
       if(!acceptL||!acceptZ) continue
       acceptL();acceptZ()
-      dig(route(edge),'shortcut')
+      jobs.push({edge,role:'shortcut'})
       if(--remaining===0) break
     }
+    run()
     // A compact layout may have no usable shortcut between nearby rooms.
     if (remaining===limit) {
       dig(trace(a,{x:a.x,y:2},{x:b.x,y:2},b),'shortcut')

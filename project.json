@@ -6,7 +6,7 @@
   "description": "部屋と通路を持つローグライク向け2Dダンジョンを自動生成し、生成過程やアルゴリズムの違いを可視化するブラウザツール。",
   "profile": "web",
   "status": "in_progress",
-  "phase": "Phase 7 - A* corridor routing and shape comparison",
+  "phase": "Phase 8 - A* constraints, order optimization and partial rerouting",
   "estimatedHours": 9.0,
   "actualHours": null,
   "repository": "https://github.com/Taka3705/001-dungeon-generation-lab",

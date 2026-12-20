@@ -1,9 +1,10 @@
+import {modes,routingStats} from './reroute'
 import {analyze,type Analysis,type Frame} from './analysis'
 import {planConnections,rules,type Rule} from './connections'
 import {center,explore,replay,type Point,type Step} from './events'
 import {generate,place,type Settings} from './generate'
 import {bspSticks,regions} from './repair'
-import {connect,shapes,shapeNames,patterns,type Pattern} from './routing'
+import {connect,strategies,shapes,shapeNames,patterns,type Pattern} from './routing'
 import {structures,type Structure} from './special'
 
 export const checks=[
@@ -12,25 +13,29 @@ export const checks=[
   {name:'ツリーのループ',bit:4,detail:'部屋を1点として扱い、閉路に含まれる通路と部屋の中心を表示します。'},
   {name:'通路の交差・重複',bit:8,detail:'異なる通路が同じ床を通る箇所です。部屋の内部と外周専用の道は除きます。'},
   {name:'第三の部屋を貫通',bit:16,detail:'接続元・接続先以外の部屋内を通ったマスを表示します。'},
+  {name:'制約緩和',bit:32,detail:'厳格な条件でつながらず、通常の A* に戻した経路です。異常率には含めません。'},
 ]
-export const filters=[{name:'すべて',bit:31},{name:'エラーのみ',bit:3},{name:'警告のみ',bit:28},...checks]
+export const filters=[{name:'すべての異常',bit:31},{name:'エラーのみ',bit:3},{name:'警告のみ',bit:28},...checks]
 export const methods={BSP:'BSP',Random:'ランダム',Grid:'グリッド'}
 export const columns=Object.keys(patterns) as Pattern[]
 export const rows=(Object.keys(methods) as Settings['method'][]).flatMap(method=>
   (Object.keys(rules) as Rule[]).filter(rule=>rule!=='stick'||method==='Grid').map(rule=>({method,rule})))
 export type Variant=Required<Pick<Settings,'method'|'rule'|'pattern'|'shape'|'structure'>>
 const normal:Variant={method:'BSP',rule:'stick',pattern:'tree',shape:'L',structure:'standard'}
-export const variants:Variant[]=[
+const original:Variant[]=[
   ...rows.flatMap(row=>columns.flatMap(pattern=>shapes.map(shape=>({...normal,...row,pattern,shape})))),
   ...shapes.map(shape=>({...normal,shape})),
   ...(Object.keys(structures) as Structure[]).filter(k=>k!=='standard').map(structure=>({...normal,structure})),
 ]
+// Keep v2 saved indices stable by appending new shapes.
+export const variants:Variant[]=[...original,...original.flatMap(v=>
+  v.shape==='AStar'?modes.map(shape=>({...v,shape})):[])]
 export const experimental=(v:Variant)=>v.structure==='standard' && v.method==='BSP' && v.rule==='stick'
 export function applicable(v:Variant){
   if(v.structure!=='standard') return 1
   const perimeter=v.pattern==='required'||v.pattern==='long'
   const tree=v.pattern==='tree' && v.rule!=='adjacent' && !experimental(v)
-  return 1 | (perimeter?2:0) | (tree?4:0) | 8 | 16
+  return 1 | (perimeter?2:0) | (tree?4:0) | 8 | 16 | (shapes.some(s=>s===v.shape)?0:32)
 }
 export function describe(v:Variant){
   if(v.structure!=='standard') return structures[v.structure][0]
@@ -71,7 +76,7 @@ export function diagnose(frame:Frame,steps:Step[],v:Variant,leftCount:number,det
   const {grid,rooms}=frame,w=grid[0].length,h=grid.length
   const mask=applicable(v)
   let flags=0
-  const marks:Record<number,Point[]>={1:[],2:[],4:[],8:[],16:[]}
+  const marks:Record<number,Point[]>={1:[],2:[],4:[],8:[],16:[],32:[]}
   const areas=regions(grid)
   if(areas.count>1){
     flags|=1
@@ -102,47 +107,56 @@ export function diagnose(frame:Frame,steps:Step[],v:Variant,leftCount:number,det
       if(detail) marks[4]=cyclePoints(data)
     }
   }
-  if(mask&24){
-    const owner=new Int32Array(w*h),used=new Uint8Array(w*h)
-    rooms.forEach(({x,y,w:width,h:height},i)=>{
-      for(let j=y;j<y+height;j++) owner.fill(i+1,j*w+x,j*w+x+width)
-    })
-    const pos=({x,y}:Point)=>y*w+x
-    for(const step of steps){
-      if(step.kind!=='path'||step.role==='perimeter') continue
-      const a=owner[pos(step.cells[0])],b=owner[pos(step.cells.at(-1)!)]
-      for(const p of step.cells){
-        const k=pos(p),r=owner[k]
-        if(r && r!==a && r!==b){
-          flags|=16
-          if(detail) marks[16].push(p)
-        }
-        if(!r && used[k]===1){
-          flags|=8
-          if(detail) marks[8].push(p)
-        }
-      }
-      for(const p of step.cells) used[pos(p)]=1
-    }
-  }
+  if(mask&24) flags|=corridorFlags(frame,steps,detail?marks:undefined)
   return {flags,marks}
+}
+
+export function corridorFlags({grid,rooms}:Frame,steps:Step[],marks?:Record<number,Point[]>){
+  const w=grid[0].length,h=grid.length
+  let flags=0
+  const owner=new Int32Array(w*h),used=new Uint8Array(w*h)
+  rooms.forEach(({x,y,w:width,h:height},i)=>{
+    for(let j=y;j<y+height;j++) owner.fill(i+1,j*w+x,j*w+x+width)
+  })
+  const pos=({x,y}:Point)=>y*w+x
+  for(const step of steps){
+    if(step.kind!=='path'||step.role==='perimeter') continue
+    if(step.route?.relaxed){
+      flags|=32
+      if(marks) marks[32].push(...step.cells)
+    }
+    const a=owner[pos(step.cells[0])],b=owner[pos(step.cells.at(-1)!)]
+    for(const p of step.cells){
+      const k=pos(p),r=owner[k]
+      if(r && r!==a && r!==b){
+        flags|=16
+        if(marks) marks[16].push(p)
+      }
+      if(!r && used[k]===1){
+        flags|=8
+        if(marks) marks[8].push(p)
+      }
+    }
+    for(const p of step.cells) used[pos(p)]=1
+  }
+  return flags
 }
 
 export type Config=Pick<Settings,'width'|'height'|'min'|'max'|'seed'>
 export type Scan={base:Config;count:number;results:Uint8Array[]}
 // v1 stored numeric indices before A* was added.
-export const legacyIndices=variants.flatMap((v,i)=>v.shape==='AStar'?[]:[i])
+export const legacyIndices=original.flatMap((v,i)=>v.shape==='AStar'?[]:[i])
 
-export function compareShapes({count,results}:Scan){
-  return checks.filter(c=>c.bit>=4).map(({name,bit})=>{
-    const stats=shapes.map(shape=>{
+export function compareShapes({count,results}:Scan,astar=false){
+  return checks.filter(c=>c.bit>=4 && (astar||c.bit!==32)).map(({name,bit})=>{
+    const stats=(astar?strategies:shapes).map(shape=>{
       let hits=0,total=0
       variants.forEach((v,i)=>{
         if(v.shape!==shape || experimental(v) || !(applicable(v)&bit)) return
         total+=count
         for(const flags of results[i]) if(flags&bit) hits++
       })
-      return {hits,total,rate:100*hits/total}
+      return {hits,total,rate:total?100*hits/total:0}
     })
     return {name,bit,stats}
   })
@@ -171,7 +185,7 @@ function generator(base:Config){
 }
 export function reproduce(base:Config,v:Variant){
   const {frame,steps,leftCount}=generator(base)(v)
-  return {frame,...diagnose(frame,steps,v,leftCount)}
+  return {frame,routing:routingStats(steps),...diagnose(frame,steps,v,leftCount)}
 }
 export function scan(base:Config,count:number,progress:(n:number)=>void):Scan{
   const results=variants.map(()=>new Uint8Array(count))
