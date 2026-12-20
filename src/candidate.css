@@ -1,0 +1,12 @@
+.candidate-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+.candidate-side{background:#12141c;border:1px solid var(--line);padding:6px 12px 12px;border-radius:10px}
+.candidate-side .clear{color:#72e7d1}
+.candidate-side .bad{color:#ff8da5}
+.candidate-side canvas{max-height:41dvh;image-rendering:auto}
+.candidate-side .route-bar b{background:#38313a;border-radius:6px;padding:2px 10px}
+@media(max-width:740px){
+  .candidate-pair{grid-template-columns:1fr;gap:6px}
+  .candidate-side{padding:4px 8px;font-size:12px}
+  .candidate-side canvas{max-height:28dvh;margin:3px auto}
+  .candidates .route-panel>.route-bar:last-of-type{position:sticky;bottom:0;background:var(--panel);padding:6px 0}
+}

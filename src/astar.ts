@@ -1,3 +1,7 @@
+import {randomInt} from './random'
+export const policies={forward:'正方向',reverse:'逆方向',horizontal:'横優先',vertical:'縦優先',shuffle:'シード乱数'}
+export type Policy=keyof typeof policies
+export const alternatives=(Object.keys(policies) as Policy[]).filter(k=>k!=='forward')
 import {center,type Rect,type Point} from './events'
 
 // Reuse the heap and score buffers across all connections of one floor.
@@ -13,7 +17,12 @@ export function pathfinder(grid:number[][],rooms:Rect[],west?:Set<Rect>){
   const g=new Int32Array(n),f=new Int32Array(n),parent=new Int32Array(n)
   const heap=new Int32Array(n+1),slot=new Int32Array(n)
   let size=0
-  const better=(a:number,b:number)=>f[a]<f[b] || (f[a]===f[b] && g[a]>g[b])
+  let rank:((k:number)=>number)|undefined
+  function better(a:number,b:number){
+    if(f[a]!==f[b]) return f[a]<f[b]
+    if(g[a]!==g[b]) return g[a]>g[b]
+    return rank?rank(a)<rank(b):false
+  }
   function put(i:number,p:number){heap[i]=p;slot[p]=i}
   function offer(p:number){
     let i=slot[p]||++size
@@ -40,8 +49,16 @@ export function pathfinder(grid:number[][],rooms:Rect[],west?:Set<Rect>){
     return best
   }
   const offsets=[1,-1,width,-width]
-  return (a:Rect,b:Rect,visit?:(p:Point)=>void,strict=false)=>{
+  return (a:Rect,b:Rect,visit?:(p:Point)=>void,strict=false,policy:Policy='forward',seed='')=>{
+    if(policy==='reverse') [a,b]=[b,a]
     const start=center(a),goal=center(b),source=start.y*width+start.x,target=goal.y*width+goal.x
+    rank=undefined
+    if(policy==='horizontal') rank=k=>Math.abs(k%width-goal.x)
+    if(policy==='vertical') rank=k=>Math.abs(Math.floor(k/width)-goal.y)
+    if(policy==='shuffle'){
+      const salt=randomInt(seed+'|'+source+'|'+target)(1,0x7fffffff)
+      rank=k=>Math.imul(k^salt,salt|1)>>>0
+    }
     const u=id.get(a),v=id.get(b)
     // Keep one column of rock between halves for mandatory perimeter routes.
     const minX=west&&!west.has(a)?divider+1:3
@@ -65,7 +82,7 @@ export function pathfinder(grid:number[][],rooms:Rect[],west?:Set<Rect>){
         const cells:Point[]=[]
         for(let k=p;;k=parent[k]){
           cells.push({x:k%width,y:Math.floor(k/width)})
-          if(k===source) return cells.reverse()
+          if(k===source) return policy==='reverse'?cells:cells.reverse()
         }
       }
       for(const d of offsets){

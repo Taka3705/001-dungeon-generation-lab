@@ -14,9 +14,10 @@ export const patterns = {
 export type Pattern = keyof typeof patterns
 export const shapes=['L','Z','AStar'] as const
 export const strategies=['AStar',...modes,'Backtrack'] as const
-export const allShapes=[...shapes,...modes,'Backtrack'] as const
+export const advanced=['Multi','Adaptive'] as const
+export const allShapes=[...shapes,...modes,'Backtrack',...advanced] as const
 export type Shape=typeof allShapes[number]
-export const shapeNames={L:'L字',Z:'二曲がり',AStar:'A*',Strict:'厳格版',Order:'順番最適化',Partial:'部分再探索',Backtrack:'バックトラッキング'}
+export const shapeNames={L:'L字',Z:'二曲がり',AStar:'A*',Strict:'厳格版',Order:'順番最適化',Partial:'部分再探索',Backtrack:'バックトラッキング',Multi:'複数経路',Adaptive:'適応型接続'}
 export type Routing = {pattern?: Pattern; shape?: Shape; rule?: Rule}
 
 
@@ -77,6 +78,8 @@ export function connect(layout:Layout,{pattern='tree',shape='L',rule='nearest'}:
   function run(){
     if(shape==='L'||shape==='Z'||shape==='AStar'){
       for(const {edge,role} of jobs) dig(route(edge,shape),role)
+    }else if(shape==='Multi'||shape==='Adaptive'){
+      steps.push(...backtrack(floor,rooms,divided?new Set(left):undefined,jobs,{...options,multi:true,seed:layout.seed}))
     }else if(shape==='Backtrack'){
       steps.push(...backtrack(floor,rooms,divided?new Set(left):undefined,jobs,options))
     }else steps.push(...constrained(floor,rooms,divided?new Set(left):undefined,jobs,shape))
@@ -87,6 +90,22 @@ export function connect(layout:Layout,{pattern='tree',shape='L',rule='nearest'}:
   const top = (rooms:Rect[])=>center(rooms.reduce((a,b)=>a.y<=b.y?a:b))
   const a=top(left), b=top(right)
   if (pattern==='loop') {
+    if(shape==='Adaptive'){
+      run()
+      // The last trial can differ from the winning one. Rebuild the accepted grid.
+      for(const row of floor) for(let x=0;x<width;x++) if(row[x]===2) row[x]=0
+      for(const step of steps) if(step.kind==='path') for(const p of step.cells) floor[p.y][p.x] ||= 2
+      const find=pathfinder(floor,rooms)
+      let made=0
+      for(const edge of shortcuts){
+        const cells=find(edge.a,edge.b,undefined,true)
+        if(cells.filter(p=>!floor[p.y][p.x]).length<3) continue
+        for(const p of cells) floor[p.y][p.x] ||= 2
+        steps.push({kind:'path',role:'shortcut',cells,route:{pair:links.length+(++made),relaxed:false,retries:0}})
+        if(made===shortcutTarget(rooms.length)) break
+      }
+      return steps
+    }
     // Keep shortcut selection independent of style, including the legacy L/Z seeds.
     const candidates=(style:'L'|'Z')=>{
       const occupied=floor.map(row=>row.map(tile=>tile===1))
@@ -101,7 +120,7 @@ export function connect(layout:Layout,{pattern='tree',shape='L',rule='nearest'}:
       }
     }
     const l=candidates('L'),z=candidates('Z')
-    const limit=Math.ceil(rooms.length/6)
+    const limit=shortcutTarget(rooms.length)
     let remaining=limit
     for(const edge of shortcuts){
       const acceptL=l(edge),acceptZ=z(edge)
@@ -126,4 +145,27 @@ export function connect(layout:Layout,{pattern='tree',shape='L',rule='nearest'}:
   dig(trace(finish,b),'perimeter')
   if (pattern!=='long') dig(trace(start,finish),'perimeter')
   return steps
+}
+
+
+export const shortcutTarget=(rooms:number)=>Math.ceil(rooms/6)
+
+// Count shortcuts that contribute new corridor floor beyond the basic network.
+export function shortcutStats(steps:Step[],width:number){
+  const used=new Set<number>()
+  let rooms=0,made=0
+  for(const step of steps){
+    if(step.kind==='room'){
+      rooms++
+      const r=step.room
+      for(let y=r.y;y<r.y+r.h;y++) for(let x=r.x;x<r.x+r.w;x++) used.add(y*width+x)
+    }
+    if(step.kind==='path'&&step.role!=='shortcut') for(const p of step.cells) used.add(p.y*width+p.x)
+  }
+  for(const step of steps) if(step.kind==='path'&&step.role==='shortcut'){
+    const before=used.size
+    for(const p of step.cells) used.add(p.y*width+p.x)
+    if(used.size>before) made++
+  }
+  return {made,target:shortcutTarget(rooms)}
 }

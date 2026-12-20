@@ -4,7 +4,7 @@ import {rules,type Rule} from './connections'
 import {center,explore,replay,type Point,type Step} from './events'
 import {generate,place,type Settings} from './generate'
 import {bspSticks,regions} from './repair'
-import {connect,strategies,shapes,shapeNames,patterns,type Pattern} from './routing'
+import {advanced,shortcutStats,connect,strategies,shapes,shapeNames,patterns,type Pattern} from './routing'
 import {structures,type Structure} from './special'
 
 export const checks=[
@@ -14,6 +14,7 @@ export const checks=[
   {name:'通路の交差・重複',bit:8,detail:'異なる通路が同じ床を通る箇所です。部屋の内部と外周専用の道は除きます。'},
   {name:'第三の部屋を貫通',bit:16,detail:'接続元・接続先以外の部屋内を通ったマスを表示します。'},
   {name:'制約緩和',bit:32,detail:'厳格な条件でつながらず、通常の A* に戻した経路です。異常率には含めません。'},
+  {name:'近道不足',bit:64,detail:'目標に満たないマップです。追加済みの近道を示します。0本の場合は表示なし。異常率には含めません。'},
 ]
 export const filters=[{name:'すべての異常',bit:31},{name:'エラーのみ',bit:3},{name:'警告のみ',bit:28},...checks]
 export const methods={BSP:'BSP',Random:'ランダム',Grid:'グリッド'}
@@ -30,13 +31,14 @@ const original:Variant[]=[
 // Keep v2 saved indices stable by appending new shapes.
 export const variants:Variant[]=[...original,...original.flatMap(v=>
   v.shape==='AStar'?modes.map(shape=>({...v,shape})):[]),
-  ...original.filter(v=>v.shape==='AStar').map(v=>({...v,shape:'Backtrack' as const}))]
+  ...original.filter(v=>v.shape==='AStar').map(v=>({...v,shape:'Backtrack' as const})),
+  ...original.filter(v=>v.shape==='AStar').flatMap(v=>advanced.map(shape=>({...v,shape})))]
 export const experimental=(v:Variant)=>v.structure==='standard' && v.method==='BSP' && v.rule==='stick'
 export function applicable(v:Variant){
   if(v.structure!=='standard') return 1
   const perimeter=v.pattern==='required'||v.pattern==='long'
   const tree=v.pattern==='tree' && v.rule!=='adjacent' && !experimental(v)
-  return 1 | (perimeter?2:0) | (tree?4:0) | 8 | 16 | (shapes.some(s=>s===v.shape)?0:32)
+  return 1 | (perimeter?2:0) | (tree?4:0) | 8 | 16 | (v.pattern==='loop'?64:0) | (shapes.some(s=>s===v.shape)?0:32)
 }
 export function describe(v:Variant){
   if(v.structure!=='standard') return structures[v.structure][0]
@@ -77,7 +79,7 @@ export function diagnose(frame:Frame,steps:Step[],v:Variant,leftCount:number,det
   const {grid,rooms}=frame,w=grid[0].length,h=grid.length
   const mask=applicable(v)
   let flags=0
-  const marks:Record<number,Point[]>={1:[],2:[],4:[],8:[],16:[],32:[]}
+  const marks:Record<number,Point[]>={1:[],2:[],4:[],8:[],16:[],32:[],64:[]}
   const areas=regions(grid)
   if(areas.count>1){
     flags|=1
@@ -106,6 +108,13 @@ export function diagnose(frame:Frame,steps:Step[],v:Variant,leftCount:number,det
     if(data.stats.loops){
       flags|=4
       if(detail) marks[4]=cyclePoints(data)
+    }
+  }
+  if(mask&64){
+    const {made,target}=shortcutStats(steps,w)
+    if(made<target){
+      flags|=64
+      if(detail) for(const step of steps) if(step.kind==='path'&&step.role==='shortcut') marks[64].push(...step.cells)
     }
   }
   if(mask&24) flags|=corridorFlags(frame,steps,detail?marks:undefined)
@@ -144,13 +153,14 @@ export function corridorFlags({grid,rooms}:Frame,steps:Step[],marks?:Record<numb
 }
 
 export type Config=Pick<Settings,'width'|'height'|'min'|'max'|'seed'>
-export type Scan={base:Config;count:number;results:Uint8Array[];elapsed:number[]}
+export type Scan={base:Config;count:number;results:Uint8Array[];elapsed:number[];shortcuts:{made:number;target:number}[]}
 // v1 stored numeric indices before A* was added.
 export const legacyIndices=original.flatMap((v,i)=>v.shape==='AStar'?[]:[i])
 
-export function compareShapes({count,results}:Scan,astar=false){
-  return checks.filter(c=>c.bit>=4 && (astar||c.bit!==32)).map(({name,bit})=>{
-    const stats=(astar?strategies:shapes).map(shape=>{
+export const multiGroup=['AStar','Strict','Backtrack',...advanced] as const
+export function compareShapes({count,results}:Scan,astar=false,multi=false){
+  return checks.filter(c=>c.bit>=4 && c.bit<64 && (astar||c.bit!==32)).map(({name,bit})=>{
+    const stats=(multi?multiGroup:astar?strategies:shapes).map(shape=>{
       let hits=0,total=0
       variants.forEach((v,i)=>{
         if(v.shape!==shape || experimental(v) || !(applicable(v)&bit)) return
@@ -178,11 +188,12 @@ function build(base:Config,v:Variant){
 }
 export function reproduce(base:Config,v:Variant){
   const {frame,steps,leftCount}=build(base,v)
-  return {frame,routing:routingStats(steps),...diagnose(frame,steps,v,leftCount)}
+  return {frame,shortcuts:v.pattern==='loop'?shortcutStats(steps,base.width):null,routing:routingStats(steps),...diagnose(frame,steps,v,leftCount)}
 }
 export function scan(base:Config,count:number,progress:(n:number)=>void):Scan{
   const results=variants.map(()=>new Uint8Array(count))
   const elapsed=variants.map(()=>0)
+  const shortcuts=variants.map(()=>({made:0,target:0}))
   for(let i=0;i<count;i++){
     const config={...base,seed:seedAt(base,count,i)}
     variants.forEach((v,j)=>{
@@ -190,23 +201,30 @@ export function scan(base:Config,count:number,progress:(n:number)=>void):Scan{
       const start=performance.now()
       const {frame,steps,leftCount}=build(config,v)
       elapsed[j]+=performance.now()-start
+      if(v.pattern==='loop'){
+        const {made,target}=shortcutStats(steps,base.width)
+        shortcuts[j].made+=made
+        shortcuts[j].target+=target
+      }
       results[j][i]=diagnose(frame,steps,v,leftCount,false).flags
     })
     progress(i+1)
   }
-  return {base,count,results,elapsed}
+  return {base,count,results,elapsed,shortcuts}
 }
 
 
-export function performanceStats({count,results,elapsed}:Scan,astar:boolean){
-  return (astar?strategies:shapes).map(shape=>{
-    let hits=0,total=0,ms=0
+export function performanceStats({count,results,elapsed,shortcuts}:Scan,astar:boolean,multi=false){
+  return (multi?multiGroup:astar?strategies:shapes).map(shape=>{
+    let hits=0,total=0,ms=0,made=0,target=0
     variants.forEach((v,i)=>{
       if(v.structure!=='standard'||experimental(v)||v.shape!==shape) return
       ms+=elapsed[i]
+      made+=shortcuts[i].made
+      target+=shortcuts[i].target
       total+=count
       for(const flags of results[i]) if(flags&31) hits++
     })
-    return {shape,ms:ms/total,rate:100*hits/total,total,hits}
+    return {shape,made,target,ms:ms/total,rate:100*hits/total,total,hits}
   })
 }

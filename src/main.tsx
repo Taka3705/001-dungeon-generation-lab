@@ -1,3 +1,5 @@
+import {CandidateLab} from './CandidateLab'
+import {policies} from './astar'
 import {RouteLab} from './RouteLab'
 import {corridorFlags} from './audit'
 import {routingStats} from './reroute'
@@ -11,7 +13,7 @@ import {createRoot} from 'react-dom/client'
 import {Columns2, Footprints, ChartColumn, LayoutGrid, Route, BookOpen, X, SlidersHorizontal, RotateCcw, Dice5, Sparkles, Network, ScatterChart, Grid2X2, Download, Maximize, Minimize, Play, Pause, SkipBack, SkipForward, StepBack, StepForward, CircleCheck, Map as MapIcon} from 'lucide-react'
 import {generate, type Settings} from './generate'
 import {structures, type Structure} from './special'
-import {strategies,shapes,shapeNames,patterns, type Pattern, type Shape} from './routing'
+import {advanced,shortcutStats,strategies,shapes,shapeNames,patterns, type Pattern, type Shape} from './routing'
 import {replay} from './events'
 import {analyze} from './analysis'
 import {MapView,Stats,Presets,type Sample} from './observe'
@@ -22,6 +24,7 @@ const defaults: Settings = {method:'BSP',width:72,height:44,min:5,max:11,seed:'D
 const labels = {split:'空間分割',room:'部屋配置',path:'通路接続'}
 function App() {
   const [guide,openGuide]=useState<Topic|'index'|null>(null)
+  const [candidates,showCandidates]=useState(false)
   const [routesOpen,showRoutes]=useState(false)
   const [audit,setAudit]=useState(false)
   const [lab,openLab]=useState<Settings>()
@@ -41,6 +44,7 @@ function App() {
   const steps = useMemo(()=>generate(settings),[settings])
   const family=shape==='L'||shape==='Z'?shape:'AStar'
   const routing=useMemo(()=>routingStats(steps),[steps])
+  const shortcut=useMemo(()=>standard&&pattern==='loop'?shortcutStats(steps,params.width):null,[standard,pattern,steps,params.width])
   const total = steps.length
   const [cursor,seek] = useState<number|null>(null)
   const step = cursor ?? total
@@ -242,18 +246,22 @@ function App() {
           </div>
           <small aria-live="polite">{patterns[pattern][1]}</small>
           {shape!=='L'&&shape!=='Z'&&<div className="strategies" role="group" aria-label="A* の探索方式">
-            {strategies.map(mode=><button key={mode} aria-pressed={mode===shape} onClick={()=>{setShape(mode);go(null)}}>
+            {[...strategies,...advanced].map(mode=><button key={mode} aria-pressed={mode===shape} onClick={()=>{setShape(mode);go(null)}}>
               {mode==='AStar'?'通常':shapeNames[mode]}</button>)}
+            <button className="route-open" onClick={()=>{play(false);showCandidates(true)}}>経路候補の比較</button>
             <button className="route-open" onClick={()=>{play(false);showRoutes(true)}}>競合分析・掘削順の編集</button>
             <small aria-live="polite">{{
               AStar:'交差・隣接・第三の部屋の通過に高いコストを設定します。',
               Strict:'既存通路との交差・上下左右の隣接、第三の部屋の通過・隣接を禁止します。',
               Order:'ペアの入れ替えや逆順などを最大4回試し、制約緩和の少ない順番を採用します。',
               Backtrack:'大きく迂回したペアを優先し、競合時は掘削順を巻き戻して最大10回再探索します。',
+              Multi:'順番を変えても競合が残るとき、逆方向や同点の優先順位を変えた候補を最大12回試します。',
+              Adaptive:pattern==='loop'?'基本通路を複数経路で掘り、近いペアから厳格条件で新しい床を3マス以上掘れる近道を選び直します。':'複数経路と同じ探索です。「ループ追加」で近道の接続先を選び直します。',
               Partial:'厳格版で詰まったとき、干渉する通路だけを外して引き直します。'
             }[shape]}</small>
+            {shortcut&&<small>近道達成 {shortcut.made} / {shortcut.target} 本（{(100*shortcut.made/shortcut.target).toFixed(1)}%）</small>}
             {shape!=='AStar'&&<small>完成時の再試行 {routing.retries} 回　制約緩和 {routing.relaxed} / {routing.order.length} 本（接続できない場合は通常方式）
-              {event?.kind==='path'&&event.route&&<>　ペア #{event.route.pair}{event.route.relaxed?'・緩和':''}</>}</small>}
+              {event?.kind==='path'&&event.route&&<>　ペア #{event.route.pair}{event.route.policy&&' · '+policies[event.route.policy]}{event.route.relaxed?'・緩和':''}</>}</small>}
           </div>}
         </div> : <div className="compare special"><small aria-live="polite">{structures[structure][1]}</small></div>}
         <div className="tools">
@@ -293,6 +301,7 @@ function App() {
         </footer>
       </article>
     </main>
+    {candidates&&<CandidateLab settings={settings} close={()=>showCandidates(false)}/>}
     {routesOpen&&<RouteLab settings={settings} close={()=>showRoutes(false)}/>}
     {audit && <AuditLab base={{width:draft.width,height:draft.height,min:draft.min,max:draft.max,seed:draft.seed||params.seed}}
       close={()=>setAudit(false)} apply={s=>{setAudit(false);restore(s);showStats(true);showGraph(false);showShortest(false)}}/>}

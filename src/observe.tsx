@@ -56,6 +56,8 @@ export function Stats({a,b,done,question}:{question:(t:Topic)=>React.ReactNode;a
 type Preset={name:string;settings:Settings}
 const base:Settings={seed:'Dungeon-001',method:'BSP',width:72,height:44,min:5,max:11}
 const demos:Preset[]=[
+  {name:'正方向と逆方向を比較',settings:{...base,method:'Random',rule:'prim',pattern:'required',shape:'Multi',seed:'Dungeon-001#65'}},
+  {name:'近道の接続先を選び直す',settings:{...base,rule:'adjacent',pattern:'loop',shape:'Adaptive',seed:'Dungeon-001#1'}},
   {name:'掘削順と競合を調べる',settings:{...base,method:'Random',rule:'prim',shape:'Backtrack',seed:'Dungeon-001#51'}},
   {name:'A* の交差を比較',settings:{...base,method:'Random',rule:'prim',shape:'AStar',seed:'Dungeon-001#6'}},
   {name:'枝分かれの地下道',settings:{...base,pattern:'tree',shape:'Z'}},

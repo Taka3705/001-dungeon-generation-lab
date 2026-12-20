@@ -1,3 +1,4 @@
+import {CandidateLab} from './CandidateLab'
 import {RouteLab} from './RouteLab'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {Bookmark,ChevronLeft,ChevronRight,Play,Trash2,X} from 'lucide-react'
@@ -7,7 +8,7 @@ import {draw} from './draw'
 import {rules} from './connections'
 import {patterns,allShapes,strategies,shapes,shapeNames} from './routing'
 import type {Settings} from './generate'
-import {performanceStats,compareShapes,legacyIndices,applicable,checks,columns,describe,experimental,filters,methods,reproduce,rows,seedAt,variants,type Config,type Scan} from './audit'
+import {multiGroup,performanceStats,compareShapes,legacyIndices,applicable,checks,columns,describe,experimental,filters,methods,reproduce,rows,seedAt,variants,type Config,type Scan} from './audit'
 import './audit.css'
 
 type RecordCase={base:Config;variant:number}
@@ -32,7 +33,8 @@ function CaseView({selection,back,save,saved,apply}:{
   const v=variants[variant]
   const [index,choose]=useState(0)
   const base=useMemo(()=>({...selection.base,seed:list?.[index]??selection.base.seed}),[selection,index])
-  const {frame,flags,marks,routing}=useMemo(()=>reproduce(base,v),[base,v])
+  const {frame,flags,marks,routing,shortcuts}=useMemo(()=>reproduce(base,v),[base,v])
+  const [candidates,openCandidates]=useState(false)
   const [lab,openLab]=useState(false)
   const [repair,compare]=useState(false)
   const [focus,highlight]=useState(filter)
@@ -46,7 +48,7 @@ function CaseView({selection,back,save,saved,apply}:{
     const ctx=el.getContext('2d')!,tile=el.width/frame.grid[0].length
     for(const {bit} of [...checks].reverse()){
       if(!(active&bit)) continue
-      ctx.fillStyle=bit===32?'#53d3eb':bit<4?'#ff6176':'#ffbf43'
+      ctx.fillStyle=bit>=32?'#53d3eb':bit<4?'#ff6176':'#ffbf43'
       for(const p of marks[bit]) ctx.fillRect(p.x*tile,p.y*tile,tile,tile)
     }
   },[frame,active,marks,data])
@@ -69,8 +71,9 @@ function CaseView({selection,back,save,saved,apply}:{
     {v.structure==='standard'&&<div className="audit-bar">同じシードで比較
       {allShapes.map(shape=><button key={shape} aria-pressed={shape===v.shape} onClick={()=>{
         switchTo(variants.findIndex(t=>t.structure===v.structure&&t.rule===v.rule&&t.method===v.method&&t.pattern===v.pattern&&t.shape===shape))
-        highlight(63)
+        highlight(127)
       }}>{shapeNames[shape]}</button>)}
+      {!experimental(v)&&<button onClick={()=>openCandidates(true)}>経路候補の比較</button>}
       {!experimental(v)&&<button onClick={()=>openLab(true)}>競合分析・掘削順の編集</button>}
       {list&&<small>シード一覧は選択元の {shapeNames[variants[selection.variant].shape]} の検出結果です。</small>}
     </div>}
@@ -79,9 +82,10 @@ function CaseView({selection,back,save,saved,apply}:{
       <div>
         <h3>問題箇所</h3>
         <div>到達 {data.connected} / {frame.rooms.length} 室　独立ループ {data.stats.loops} 個</div>
+        {shortcuts&&<div>近道達成 {shortcuts.made} / {shortcuts.target} 本</div>}
         {routing.order.length>0&&<small>再試行 {routing.retries} 回　制約緩和 {routing.relaxed} 本<br/>掘削順（元のペア番号） {routing.order.join(' → ')}</small>}
-        <small>赤はエラー、黄は警告、水色は制約緩和。項目を選ぶと該当マスだけを強調します。</small>
-        <button aria-pressed={focus===63} onClick={()=>highlight(63)}>すべて表示</button>
+        <small>赤はエラー、黄は警告、水色は制約緩和・近道不足時の既存近道。項目を選ぶと該当マスだけを強調します。</small>
+        <button aria-pressed={focus===127} onClick={()=>highlight(127)}>すべて表示</button>
         {checks.filter(c=>flags&c.bit).map(c=><button key={c.bit} aria-pressed={focus===c.bit} onClick={()=>highlight(c.bit)}>
           <b className={c.bit<4?'danger':'warn'}>{c.name}</b>
           <small>{c.detail}</small>
@@ -89,6 +93,7 @@ function CaseView({selection,back,save,saved,apply}:{
         {!flags&&<p>現在の判定では該当なし</p>}
       </div>
     </div>
+    {candidates&&<CandidateLab settings={{...base,...v}} close={()=>openCandidates(false)}/>}
     {lab&&<RouteLab settings={{...base,...v}} close={()=>openLab(false)}/>}
     {repair&&<RepairLab initial={{...base,...v}} close={()=>compare(false)}/>}
   </>
@@ -106,16 +111,18 @@ function Heatmap({report,filter,select}:{report:Scan;filter:number;select:(s:Sel
     const v=variants[i],rate=hits[i]/count
     const eligible=!!(applicable(v)&filter)
     const time=(report.elapsed[i]/count).toFixed(3)
+    const {made,target}=report.shortcuts[i]
     const label=describe(v)+'　'+(eligible?hits[i]+' / '+count+' 件':'対象外')
     return <button className={'heat level'+(!eligible?'X':!rate?0:rate<=.1?1:rate<=.3?2:rate<=.6?3:4)}
-      key={i} title={label+' · '+time+' ms'} aria-label={label+(timing?' · '+time+' ms':'')} disabled={!hits[i]} onClick={()=>open(i)}>
+      key={i} title={label+' · '+time+' ms'+(target?' · 近道 '+made+' / '+target+' 本':'')} aria-label={label+(timing?' · '+time+' ms':'')} disabled={!hits[i]} onClick={()=>open(i)}>
       {eligible?Number((rate*100).toFixed(1))+'%':'—'}
       {timing&&<small>{time}</small>}
     </button>
   }
-  const [group,changeGroup]=useState(true)
-  const astar=filter===32||group
-  const shown=astar?strategies:shapes
+  const [group,changeGroup]=useState('multi')
+  const multi=group==='multi'
+  const astar=filter===32||group!=='shapes'
+  const shown=multi?multiGroup:astar?strategies:shapes
   const stride=columns.length*shown.length
   const fmt=new Intl.NumberFormat('ja-JP',{minimumFractionDigits:2,maximumFractionDigits:2})
   const delta=(n:number)=>(n>0?'+':'')+fmt.format(n)+' pt'
@@ -125,23 +132,26 @@ function Heatmap({report,filter,select}:{report:Scan;filter:number;select:(s:Sel
       <small>{configLabel(base)}　{seedAt(base,count,0)}{count>1?' 〜 #'+count:''}</small>
     </div>
     <div className="audit-bar">
-      <button aria-pressed={astar} onClick={()=>changeGroup(true)}>A* 5方式</button>
-      <button aria-pressed={!astar} disabled={filter===32} onClick={()=>changeGroup(false)}>通路形状</button>
+      <button aria-pressed={multi} onClick={()=>changeGroup('multi')}>複数経路・適応型</button>
+      <button aria-pressed={astar&&!multi} onClick={()=>changeGroup('original')}>A* 5方式</button>
+      <button aria-pressed={!astar} disabled={filter===32} onClick={()=>changeGroup('shapes')}>通路形状</button>
       <small>上の件数は全方式の合計。下の比較は標準構造のみ・絞り込み前です。</small>
     </div>
     <div className="speed-summary">
-      {performanceStats(report,astar).map(({shape,ms,hits,total,rate})=><div key={shape}>
+      {performanceStats(report,astar,multi).map(({shape,ms,hits,total,rate,made,target})=><div key={shape}>
         <b>{shapeNames[shape]}</b>
         <div>異常率 {fmt.format(rate)}%</div>
         <small>{hits.toLocaleString()} / {total.toLocaleString()} 件</small>
         <div>平均 {ms.toFixed(3)} ms</div>
+        <div>近道達成率 {target?fmt.format(100*made/target)+'%':'—'}</div>
+        <small>{made.toLocaleString()} / {target.toLocaleString()} 本</small>
       </div>)}
     </div>
-    <small>同じシード列で標準80通りを比較。異常率はエラーか警告が出たマップの割合です。時間は配置から床の展開までの1件平均で、診断と描画を除きます。端末や負荷で変動するため、各100回以上を推奨します。</small>
+    <small>同じシード列で標準80通りを比較。近道達成率はループ追加16通りで新しい床を増やした近道本数の合計 ÷ 目標本数の合計です。異常率はエラーか警告が出たマップの割合です。時間は配置から床の展開までの1件平均で、診断と描画を除きます。端末や負荷で変動するため、各100回以上を推奨します。</small>
     {astar?<><div className="strategy-wrap"><div className="strategy-summary">
       <b>マップ発生率</b>
-      {strategies.map(s=><b key={s}>{s==='AStar'?'通常':shapeNames[s]}</b>)}
-      {compareShapes(report,true).map(({name,bit,stats})=><div className="summary-row" key={bit}>
+      {shown.map(s=><b key={s}>{s==='AStar'?'通常':shapeNames[s]}</b>)}
+      {compareShapes(report,true,multi).map(({name,bit,stats})=><div className="summary-row" key={bit}>
         <div>{name}<small>各 {stats[1].total.toLocaleString()} 件</small></div>
         {stats.map(({total,rate,hits},i)=><div key={i} title={hits+' / '+total+' 件'}>
           {total?fmt.format(rate)+'%':'—'}
@@ -240,7 +250,7 @@ export function AuditLab({base,close,apply}:{base:Config;close:()=>void;apply:(s
         </div>
         {library?<>{!saved.length&&<p>ヒートマップから異常シードを選び、「この例を保存」でこのブラウザに記録できます。</p>}
           {saved.map(({base,variant},i)=><div className="audit-bar" key={i}>
-            <button onClick={()=>select({base,variant,filter:63})}>{base.seed}　{describe(variants[variant])}</button>
+            <button onClick={()=>select({base,variant,filter:127})}>{base.seed}　{describe(variants[variant])}</button>
             <small>{configLabel(base)}</small>
             <button title="保存した例を削除" onClick={()=>update(saved.filter((_,j)=>j!==i))}><Trash2/></button>
           </div>)}</>:<>
@@ -259,7 +269,7 @@ export function AuditLab({base,close,apply}:{base:Config;close:()=>void;apply:(s
           <details><summary>検証条件と発生率の読み方</summary>
             生成設定のサイズとシードを使用。各セルはその組み合わせで該当したマップ数 ÷ 試行数です。複数の問題があっても1件と数えます。
             「—」は対象外で、0% は今回の試行で該当なしを示します。警告は設計次第で許容できます。
-            {checks.map(c=><p key={c.bit}><b className={c.bit<4?'danger':'warn'}>{c.bit===32?'参考':c.bit<4?'エラー':'警告'}　{c.name}</b>　{c.detail}</p>)}
+            {checks.map(c=><p key={c.bit}><b className={c.bit<4?'danger':'warn'}>{c.bit>=32?'参考':c.bit<4?'エラー':'警告'}　{c.name}</b>　{c.detail}</p>)}
           </details>
         </>}
       </>}
