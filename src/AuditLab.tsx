@@ -1,3 +1,4 @@
+import {NeighborAudit} from './NeighborAudit'
 import {CandidateLab} from './CandidateLab'
 import {RouteLab} from './RouteLab'
 import {useEffect,useMemo,useRef,useState} from 'react'
@@ -197,7 +198,7 @@ function Heatmap({report,filter,select}:{report:Scan;filter:number;select:(s:Sel
   </>
 }
 
-export function AuditLab({base,close,apply}:{base:Config;close:()=>void;apply:(s:Settings)=>void}){
+export function AuditLab({base,settings,close,apply}:{settings:Settings;base:Config;close:()=>void;apply:(s:Settings)=>void}){
   const modal=useRef<HTMLDialogElement>(null)
   const worker=useRef<Worker|null>(null)
   const [count,setCount]=useState(10)
@@ -206,6 +207,7 @@ export function AuditLab({base,close,apply}:{base:Config;close:()=>void;apply:(s
   const [notice,message]=useState('')
   const [filter,setFilter]=useState(31)
   const [saved,setSaved]=useState(savedCases)
+  const [compare,setCompare]=useState(false)
   const [library,showSaved]=useState(false)
   const [selection,select]=useState<Selection>()
   function update(list:RecordCase[]){
@@ -245,10 +247,11 @@ export function AuditLab({base,close,apply}:{base:Config;close:()=>void;apply:(s
       {notice&&<p role="alert">{notice}</p>}
       {selection?<CaseView selection={selection} back={()=>select(undefined)} saved={saved} save={item=>update([item,...saved])} apply={apply}/>:<>
         <div className="audit-bar">
-          <button aria-pressed={!library} onClick={()=>showSaved(false)}>発生率ヒートマップ</button>
-          <button aria-pressed={library} onClick={()=>showSaved(true)}>保存した例 ({saved.length})</button>
+          <button aria-pressed={!library&&!compare} onClick={()=>{setCompare(false);showSaved(false);if(compare&&!report)run()}}>発生率ヒートマップ</button>
+          <button aria-pressed={compare} onClick={()=>{stop();setCompare(true);message('')}}>隣接判定</button>
+          <button aria-pressed={library&&!compare} onClick={()=>{setCompare(false);showSaved(true)}}>保存した例 ({saved.length})</button>
         </div>
-        {library?<>{!saved.length&&<p>ヒートマップから異常シードを選び、「この例を保存」でこのブラウザに記録できます。</p>}
+        {compare?<NeighborAudit settings={{...settings,...base}} apply={apply}/>:library?<>{!saved.length&&<p>ヒートマップから異常シードを選び、「この例を保存」でこのブラウザに記録できます。</p>}
           {saved.map(({base,variant},i)=><div className="audit-bar" key={i}>
             <button onClick={()=>select({base,variant,filter:127})}>{base.seed}　{describe(variants[variant])}</button>
             <small>{configLabel(base)}</small>
@@ -267,7 +270,7 @@ export function AuditLab({base,close,apply}:{base:Config;close:()=>void;apply:(s
           </div>
           {done!=null?<div role="status"><progress max={count} value={done}/> {done*variants.length} / {count*variants.length} 件を検証中</div>:report&&report.count===count&&<Heatmap report={report} filter={filter} select={select}/>}
           <details><summary>検証条件と発生率の読み方</summary>
-            生成設定のサイズとシードを使用。各セルはその組み合わせで該当したマップ数 ÷ 試行数です。複数の問題があっても1件と数えます。
+            ヒートマップは従来の自動判定で、生成設定のサイズとシードを使用。各セルはその組み合わせで該当したマップ数 ÷ 試行数です。複数の問題があっても1件と数えます。
             「—」は対象外で、0% は今回の試行で該当なしを示します。警告は設計次第で許容できます。
             {checks.map(c=><p key={c.bit}><b className={c.bit<4?'danger':'warn'}>{c.bit>=32?'参考':c.bit<4?'エラー':'警告'}　{c.name}</b>　{c.detail}</p>)}
           </details>

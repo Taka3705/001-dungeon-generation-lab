@@ -1,3 +1,5 @@
+import {NeighborLab} from './NeighborLab'
+import {neighborNames,methods,descriptions,type Neighbor} from './neighbors'
 import {CandidateLab} from './CandidateLab'
 import {policies} from './astar'
 import {RouteLab} from './RouteLab'
@@ -34,13 +36,15 @@ function App() {
   }
   const [draft,edit] = useState(defaults)
   const [params,apply] = useState(defaults)
+  const [neighbor,setNeighbor]=useState<Neighbor>('native')
+  const [studying,study]=useState(false)
   const [rule,setRule] = useState<Rule>('nearest')
   const [pattern,setPattern] = useState<Pattern>('tree')
   const [shape,setShape] = useState<Shape>('L')
   const [structure,setStructure] = useState<Structure>('standard')
   const standard = structure==='standard'
-  const settings = useMemo(()=>standard ? {...params,structure,rule,pattern,shape} :
-    {...params,structure},[params,structure,standard,rule,pattern,shape])
+  const settings = useMemo(()=>standard ? {...params,structure,rule,pattern,shape,neighbor:rule==='stick'?'native' as const:neighbor} :
+    {...params,structure},[params,structure,standard,rule,pattern,shape,neighbor])
   const steps = useMemo(()=>generate(settings),[settings])
   const family=shape==='L'||shape==='Z'?shape:'AStar'
   const routing=useMemo(()=>routingStats(steps),[steps])
@@ -85,8 +89,9 @@ function App() {
     setPattern(s.pattern??'tree')
     setShape(s.shape??'L')
     const {method,width,height,min,max,seed}=s
-    setRule(s.rule??'nearest')
+    setNeighbor(s.neighbor??'native')
     run({method,width,height,min,max,seed})
+    setRule(s.rule??'nearest')
   }
   const event = steps[step-1]
   const stage = !event ? '開始前' : event.kind==='path' && event.role==='perimeter' ? '外周掘削'
@@ -225,8 +230,15 @@ function App() {
               <option value="experiment">BSP＋棒倒し法（分断検証）</option>
             </select>
           </label>{question(rule)}</div>
-          <small aria-live="polite">{rules[rule][1]}</small>
+          <small aria-live="polite">{rule==='nearest'&&neighbor!=='native'?'隣接候補を中心間のマンハッタン距離が短い順に調べ、別のグループを結びます。':rules[rule][1]}</small>
           <button className="repair-open" onClick={inspect}>BSP＋棒倒し検証</button>
+        </div>}
+        {standard && rule!=='stick' && <div className="rule">
+          <label>隣接判定<select aria-label="隣接判定" value={neighbor} onChange={e=>{setNeighbor(e.target.value as Neighbor);go(null)}}>
+            {methods.map(m=><option key={m} value={m}>{neighborNames[m]}</option>)}
+          </select></label>
+          <small>{neighbor==='native'&&rule==='nearest'?'左右の全ペアから選ぶ従来方式です。比較は勢力範囲 BFS から始めます。':descriptions[neighbor]}</small>
+          <button className="repair-open" onClick={()=>{play(false);study(true)}}>隣接判定の比較</button>
         </div>}
         {standard ? <div className="compare">
           <div className="modes" role="group" aria-label="接続パターン">
@@ -248,8 +260,8 @@ function App() {
           {shape!=='L'&&shape!=='Z'&&<div className="strategies" role="group" aria-label="A* の探索方式">
             {[...strategies,...advanced].map(mode=><button key={mode} aria-pressed={mode===shape} onClick={()=>{setShape(mode);go(null)}}>
               {mode==='AStar'?'通常':shapeNames[mode]}</button>)}
-            <button className="route-open" onClick={()=>{play(false);showCandidates(true)}}>経路候補の比較</button>
-            <button className="route-open" onClick={()=>{play(false);showRoutes(true)}}>競合分析・掘削順の編集</button>
+            <button disabled={!steps.some(s=>s.kind==='path'&&s.role==='inner')} className="route-open" onClick={()=>{play(false);showCandidates(true)}}>経路候補の比較</button>
+            <button disabled={!steps.some(s=>s.kind==='path'&&s.role==='inner')} className="route-open" onClick={()=>{play(false);showRoutes(true)}}>競合分析・掘削順の編集</button>
             <small aria-live="polite">{{
               AStar:'交差・隣接・第三の部屋の通過に高いコストを設定します。',
               Strict:'既存通路との交差・上下左右の隣接、第三の部屋の通過・隣接を禁止します。',
@@ -280,7 +292,7 @@ function App() {
         {shortest && <small className="legend">水色の線は入口から出口までの最短経路です。完成図で表示します。</small>}
         <div className="info">
           {pinned && <b>B</b>}<span className="entry">入口</span><span className="exit">出口</span>
-          <span className="right">{done && <b>最短 {data.stats.shortest} 歩</b>}{count} 部屋</span>
+          <span className="right">{done && <b>{data.stats.shortest==null?'出口に到達不可':'最短 '+data.stats.shortest+' 歩'}</b>}{count} 部屋</span>
           <div className="reach-info"><strong className={done && connected===count?'ok':''}>{done && connected===count?<><CircleCheck/>全部屋に到達可能</>: '到達 '+connected+' / '+count}</strong>{question("reach")}</div>
         </div>
         {stats && <>
@@ -303,7 +315,8 @@ function App() {
     </main>
     {candidates&&<CandidateLab settings={settings} close={()=>showCandidates(false)}/>}
     {routesOpen&&<RouteLab settings={settings} close={()=>showRoutes(false)}/>}
-    {audit && <AuditLab base={{width:draft.width,height:draft.height,min:draft.min,max:draft.max,seed:draft.seed||params.seed}}
+    {studying&&<NeighborLab settings={settings} close={()=>study(false)} apply={m=>{setNeighbor(m);study(false);go(null)}}/>}
+    {audit && <AuditLab settings={settings} base={{width:draft.width,height:draft.height,min:draft.min,max:draft.max,seed:draft.seed||params.seed}}
       close={()=>setAudit(false)} apply={s=>{setAudit(false);restore(s);showStats(true);showGraph(false);showShortest(false)}}/>}
     {lab && <RepairLab initial={lab} close={()=>openLab(undefined)}/>}
     {guide && <Guide initial={guide} close={()=>openGuide(null)} apply={tryExample}/>}

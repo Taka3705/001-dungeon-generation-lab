@@ -1,3 +1,4 @@
+import {neighborNames} from './neighbors'
 import type {Topic} from './lessons'
 import {rules} from './connections'
 import {useEffect,useRef,useState,type RefObject} from 'react'
@@ -22,7 +23,7 @@ export function MapView({sample,tag,view,done,canvas,step}:{
     draw(ref.current!,frame,done,lines,highlight,data,shortest,graph)
   },[ref,frame,done,lines,highlight,data,shortest,graph])
   const name=s.structure && s.structure!=='standard' ? structures[s.structure][0] :
-    [s.method,rules[s.rule??'nearest'][0],s.rule==='adjacent' && s.pattern==='tree'?'基本':patterns[s.pattern??'tree'][0],shapeNames[s.shape??'L']].join(' · ')
+    [s.method,...(s.neighbor&&s.neighbor!=='native'?[neighborNames[s.neighbor]]:[]),rules[s.rule??'nearest'][0],s.rule==='adjacent' && s.pattern==='tree'?'基本':patterns[s.pattern??'tree'][0],shapeNames[s.shape??'L']].join(' · ')
   return <div className="mapView">
     {tag && <div className="caption"><b>{tag}</b><div>{name}
       <small>{s.width} × {s.height}　部屋 {s.min}〜{s.max}　シード {s.seed}</small>
@@ -56,6 +57,8 @@ export function Stats({a,b,done,question}:{question:(t:Topic)=>React.ReactNode;a
 type Preset={name:string;settings:Settings}
 const base:Settings={seed:'Dungeon-001',method:'BSP',width:72,height:44,min:5,max:11}
 const demos:Preset[]=[
+  {name:'隣接と勢力範囲を比較',settings:{...base,method:'Random',neighbor:'bfs',rule:'prim',shape:'AStar'}},
+  {name:'近い2部屋の分断例',settings:{...base,method:'Random',neighbor:'knn',rule:'prim',shape:'AStar',seed:'Dungeon-001#3'}},
   {name:'正方向と逆方向を比較',settings:{...base,method:'Random',rule:'prim',pattern:'required',shape:'Multi',seed:'Dungeon-001#65'}},
   {name:'近道の接続先を選び直す',settings:{...base,rule:'adjacent',pattern:'loop',shape:'Adaptive',seed:'Dungeon-001#1'}},
   {name:'掘削順と競合を調べる',settings:{...base,method:'Random',rule:'prim',shape:'Backtrack',seed:'Dungeon-001#51'}},
@@ -76,6 +79,7 @@ function load():Preset[] {
     return list.filter(({name,settings:s})=>typeof name==='string' && typeof s?.seed==='string'
       && ['BSP','Random','Grid'].includes(s.method)
       && (!s.structure||Object.hasOwn(structures,s.structure))
+      && (s.neighbor===undefined||Object.hasOwn(neighborNames,s.neighbor))
       && (s.rule===undefined || (Object.hasOwn(rules,s.rule) && (s.rule!=='stick'||s.method==='Grid')))
       && (!s.shape||Object.hasOwn(shapeNames,s.shape))
       && (!s.pattern||Object.hasOwn(patterns,s.pattern))

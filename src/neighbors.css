@@ -1,0 +1,10 @@
+.audit.neighbor{width:min(920px,96vw)}
+.neighbor .territory{display:block;width:100%;height:auto;max-height:48dvh;background:#10121a;border-radius:9px}
+.neighbor input[type=range]{margin:6px 0;background:#505465}
+.neighbor p,.neighbor-results p{line-height:1.6;color:#d0d2e0}
+.neighbor-results{overflow-x:auto}
+.neighbor-results table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap}
+.neighbor-results th,.neighbor-results td{padding:9px;text-align:right;border-bottom:1px solid var(--line)}
+.neighbor-results th:first-child{text-align:left}
+.neighbor-results button{font-size:13px;height:32px}
+.neighbor-results td button{width:100%;justify-content:flex-end}

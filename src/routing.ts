@@ -1,3 +1,4 @@
+import type {Neighbor} from './neighbors'
 import {backtrack,type SearchOptions} from './backtrack'
 import {constrained,modes,type Job} from './reroute'
 import {pathfinder} from './astar'
@@ -18,7 +19,7 @@ export const advanced=['Multi','Adaptive'] as const
 export const allShapes=[...shapes,...modes,'Backtrack',...advanced] as const
 export type Shape=typeof allShapes[number]
 export const shapeNames={L:'L字',Z:'二曲がり',AStar:'A*',Strict:'厳格版',Order:'順番最適化',Partial:'部分再探索',Backtrack:'バックトラッキング',Multi:'複数経路',Adaptive:'適応型接続'}
-export type Routing = {pattern?: Pattern; shape?: Shape; rule?: Rule}
+export type Routing = {neighbor?:Neighbor; pattern?: Pattern; shape?: Shape; rule?: Rule}
 
 
 export function trace(start:Point, ...via:Point[]) {
@@ -51,7 +52,7 @@ function routes({a,b}:Edge, shape:'L'|'Z') {
   return [trace(p,{x:p.x,y},{x:q.x,y},q)]
 }
 
-export function connect(layout:Layout,{pattern='tree',shape='L',rule='nearest'}:Routing,plan?:ReturnType<typeof planConnections>,options?:SearchOptions) {
+export function connect(layout:Layout,{pattern='tree',shape='L',rule='nearest',neighbor}:Routing,plan?:ReturnType<typeof planConnections>,options?:SearchOptions) {
   const {left,right,width,height} = layout
   const steps: Step[] = [...layout.steps]
   const rooms = [...left,...right]
@@ -73,7 +74,7 @@ export function connect(layout:Layout,{pattern='tree',shape='L',rule='nearest'}:
     return options.length===1 || score(options[0])<=score(options[1]) ? options[0] : options[1]
   }
 
-  const {links,shortcuts} = plan??planConnections(layout,rule,pattern==='required'||pattern==='long')
+  const {links,shortcuts} = plan??planConnections(layout,rule,divided,undefined,neighbor)
   const jobs:Job[]=links.map(edge=>({edge,role:'inner'}))
   function run(){
     if(shape==='L'||shape==='Z'||shape==='AStar'){
