@@ -1,17 +1,29 @@
-# Retrospective
+# Week 01 振り返り — Dungeon Generation Lab
 
-## Actual development hours
-TBD
+Phase 11 を今週の最終版として公開。実作業時間は未計測のため、見積もりの9時間とは分けて未記入とした。
 
-## Public URL and repository
-- https://taka3705.github.io/001-dungeon-generation-lab/
-- https://github.com/Taka3705/001-dungeon-generation-lab
+[公開アプリ](https://taka3705.github.io/001-dungeon-generation-lab/) · [リポジトリ](https://github.com/Taka3705/001-dungeon-generation-lab) · [公開時の検証とデプロイ](https://github.com/Taka3705/001-dungeon-generation-lab/actions/runs/50831113071)
 
-## What went well
-TBD
+## うまくいったこと
 
-## Technical discoveries
-TBD
+- 部屋配置、隣接判定、接続ルール、通路の掘削を分けた。同じシードのまま一つずつ変更し、結果の違いを比較できる。
+- 自動検証で見つけた分断をシードから再現し、アニメーションと疑似コードで原因を追えるようにした。最終版では131件のテストが通った。
 
-## What to improve next week
-TBD
+## 技術的な発見
+
+「近い2部屋の分断例」では、シード `Dungeon-001#3` で入口から届くのは19部屋中10部屋だった。各部屋に近い相手が2つあっても、グループ同士をつなぐ候補がなければ全体は分断される。
+
+ランダム配置、72 × 44、部屋サイズ5〜11、ランダムPrim法、ツリー、通常A*で、`Dungeon-001#1` から `#100` までを比較した。
+
+| 隣接判定 | 完成後の分断 | 交差・重複 |
+| --- | ---: | ---: |
+| 勢力範囲 BFS | 0件 | 11件 |
+| 近い2部屋 | 27件 | 1件 |
+| ガブリエルグラフ | 0件 | 1件 |
+
+この条件では交差・重複が同じ1件でも、分断の件数には大きな差があった。接続候補が十分か、実際に掘った床を歩いて到達できるか、通路同士が交差したかを別々に測ることで、違いを説明できた。
+
+## 次週に活かすこと
+
+- 再現に必要な入力と期待する結果を、不具合を見つけた時点でテストやサンプルに残す。
+- 見積もりと実績を比べられるように、作業時間を区切りごとに記録する。
